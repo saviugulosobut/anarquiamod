@@ -23,7 +23,7 @@ public class ParticleFilter extends Module {
         var id = Registries.PARTICLE_TYPE.getId(effect.getType());
         if (id == null) return false;
         String path = id.getPath();
-        return val(0) == 1 && path.startsWith("explosion")
+        return val(0) == 1 && (path.startsWith("explosion") || path.equals("poof"))
             || val(1) == 1 && path.endsWith("smoke")
             || val(3) == 1 && path.endsWith("effect");
     }

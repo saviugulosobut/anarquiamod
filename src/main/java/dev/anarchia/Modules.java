@@ -3,12 +3,11 @@ package dev.anarchia;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.Items;
-import net.minecraft.screen.slot.SlotActionType;
 import java.util.List;
 import java.util.Map;
 
 public final class Modules {
+    public static final AutoTotem TOTEM = new AutoTotem();
     public static final AutoMiner MINER = new AutoMiner();
     public static final BaseFinder FINDER = new BaseFinder();
     public static final Module PLAYER_ESP = new Module("PlayerESP", Module.Category.RENDER) {};
@@ -20,28 +19,7 @@ public final class Modules {
     public static final Module NO_ANIMATIONS = new Module("SemAnimacoes", Module.Category.PERFORMANCE) {};
 
     public static final List<Module> ALL = List.of(
-        new Module("AutoTotem", Module.Category.COMBAT) {
-            private int wait;
-
-            {
-                option("Vida", 36, 4, 36, 2);
-                option("Atraso", 0, 0, 10, 1);
-            }
-
-            @Override public void tick(MinecraftClient mc) {
-                var p = mc.player;
-                if (p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) { wait = val(1); return; }
-                if (p.getHealth() + p.getAbsorptionAmount() > val(0)) return;
-                if (wait > 0) { wait--; return; }
-                if (p.currentScreenHandler != p.playerScreenHandler || !p.currentScreenHandler.getCursorStack().isEmpty()) return;
-                for (int i = 0; i < 36; i++) {
-                    if (!p.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
-                    // slot 40 = mao secundaria
-                    mc.interactionManager.clickSlot(p.playerScreenHandler.syncId, i < 9 ? i + 36 : i, 40, SlotActionType.SWAP, p);
-                    return;
-                }
-            }
-        },
+        TOTEM,
         new Extras.AutoArmor(),
         new Combat.AutoWeapon(),
         new Combat.CrystalAssist(),
@@ -96,6 +74,7 @@ public final class Modules {
         new Esp.BlockEsp(),
         new Esp.Nametags(),
         new Waypoints(),
+        new Monitor(),
         new AnarchyMode(),
         NO_WEATHER,
         NO_CLOUDS,
