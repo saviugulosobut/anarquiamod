@@ -42,8 +42,10 @@ class ModuleScreen extends Screen {
             y += 22;
         }
         if (module.list != null) {
-            button(x, y, 260, (module.itemList ? "Escolher itens (" : "Escolher blocos (") + module.list.size() + ")",
+            boolean miner = module == Modules.MINER;
+            button(x, y, miner ? 128 : 260, (module.itemList ? "Escolher itens (" : "Escolher blocos (") + module.list.size() + ")",
                 () -> client.setScreen(new SelectScreen(this, module)));
+            if (miner) button(x + 132, y, 128, "Lista de minerios", () -> client.setScreen(new OreListScreen(this)));
             y += 22;
         }
         if (module == Modules.FINDER) {

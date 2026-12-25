@@ -19,19 +19,23 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
 /** Minera os blocos da lista; no modo Blocos pode cavar ate eles e recolher o drop. */
 public class AutoMiner extends Module {
     private BlockPos target, digging, step, ore, lastOre;
-    private int cooldown, stepTicks, pickTicks, age;
+    private int cooldown, stepTicks, pickTicks, age, cursor;
     private boolean walking;
     private final List<BlockPos> plan = new ArrayList<>();
     private final List<BlockPos> clear = new ArrayList<>();
     private final Set<BlockPos> skip = new HashSet<>();
+    private final Map<Long, List<BlockPos>> ores = new HashMap<>();
     private World planWorld, world;
 
     AutoMiner() {
@@ -57,6 +61,7 @@ public class AutoMiner extends Module {
             world = mc.world;
             reset(mc);
         }
+        scan(mc);
         if (mc.currentScreen != null) { pause(mc); return; }
         boolean walk = val(0) == 0 && val(4) == 0;
         if (walk && (mc.player.hurtTime > 0 || mc.options.backKey.isPressed() || mc.options.sneakKey.isPressed())) {
@@ -127,7 +132,7 @@ public class AutoMiner extends Module {
                 if (ore == null) {
                     release(mc);
                     cooldown = 60;
-                    player.sendMessage(Text.literal("AutoMiner: nenhum minerio em ate 32 blocos"), true);
+                    player.sendMessage(Text.literal("AutoMiner: nenhum minerio nos chunks varridos"), true);
                     return;
                 }
                 goal = ore;
@@ -199,28 +204,62 @@ public class AutoMiner extends Module {
         pause(mc);
     }
 
-    private BlockPos nearestOre(MinecraftClient mc) {
-        BlockPos from = mc.player.getBlockPos(), best = null;
-        for (int cx = -2; cx <= 2; cx++)
-            for (int cz = -2; cz <= 2; cz++) {
-                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk((from.getX() >> 4) + cx, (from.getZ() >> 4) + cz);
-                if (chunk == null) continue;
-                ChunkSection[] sections = chunk.getSectionArray();
-                for (int i = 0; i < sections.length; i++) {
-                    ChunkSection section = sections[i];
-                    if (section.isEmpty() || !section.hasAny(s -> list.contains(Registries.BLOCK.getId(s.getBlock()).toString()))) continue;
-                    for (int x = 0; x < 16; x++)
-                        for (int y = 0; y < 16; y++)
-                            for (int z = 0; z < 16; z++) {
-                                BlockPos pos = new BlockPos(chunk.getPos().getStartX() + x,
-                                    chunk.getBottomY() + i * 16 + y, chunk.getPos().getStartZ() + z);
-                                double distance = pos.getSquaredDistance(from);
-                                if (distance > 32 * 32 || best != null && distance >= best.getSquaredDistance(from)) continue;
-                                if (!skip.contains(pos) && isOre(mc, pos)) best = pos;
-                            }
-                }
+    // 2 chunks por tick, em toda a distancia de renderizacao
+    private void scan(MinecraftClient mc) {
+        int radius = mc.options.getViewDistance().getValue(), side = radius * 2 + 1;
+        for (int n = 0; n < 2; n++) {
+            cursor = (cursor + 1) % (side * side);
+            WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(
+                mc.player.getChunkPos().x - radius + cursor % side, mc.player.getChunkPos().z - radius + cursor / side);
+            if (chunk == null) continue;
+            List<BlockPos> found = new ArrayList<>();
+            ChunkSection[] sections = chunk.getSectionArray();
+            for (int i = 0; i < sections.length; i++) {
+                ChunkSection section = sections[i];
+                if (section.isEmpty() || !section.hasAny(this::listed)) continue;
+                for (int x = 0; x < 16; x++)
+                    for (int y = 0; y < 16; y++)
+                        for (int z = 0; z < 16; z++) {
+                            if (listed(section.getBlockState(x, y, z))) found.add(new BlockPos(chunk.getPos().getStartX() + x,
+                                chunk.getBottomY() + i * 16 + y, chunk.getPos().getStartZ() + z));
+                        }
             }
-        return best;
+            if (found.isEmpty()) ores.remove(chunk.getPos().toLong());
+            else ores.put(chunk.getPos().toLong(), found);
+        }
+    }
+
+    private boolean listed(BlockState state) {
+        return !state.isAir() && list.contains(Registries.BLOCK.getId(state.getBlock()).toString());
+    }
+
+    // minerios carregados e seguros, do mais perto para o mais longe
+    List<BlockPos> found(MinecraftClient mc) {
+        BlockPos from = mc.player.getBlockPos();
+        List<BlockPos> result = new ArrayList<>();
+        for (List<BlockPos> chunk : ores.values())
+            for (BlockPos pos : chunk)
+                if (isOre(mc, pos)) result.add(pos);
+        result.sort(Comparator.comparingDouble(p -> p.getSquaredDistance(from)));
+        return result;
+    }
+
+    void goTo(MinecraftClient mc, BlockPos pos) {
+        set(settings.get(0), 0);
+        set(settings.get(4), 0);
+        if (!enabled) toggle();
+        pause(mc);
+        skip.remove(pos);
+        lastOre = null;
+        ore = pos;
+        Config.save();
+    }
+
+    private BlockPos nearestOre(MinecraftClient mc) {
+        for (BlockPos pos : found(mc)) {
+            if (!skip.contains(pos)) return pos;
+        }
+        return null;
     }
 
     private boolean solid(MinecraftClient mc, BlockPos pos) {
@@ -238,7 +277,7 @@ public class AutoMiner extends Module {
     }
 
     private boolean isOre(MinecraftClient mc, BlockPos pos) {
-        return list.contains(Registries.BLOCK.getId(mc.world.getBlockState(pos).getBlock()).toString()) && diggable(mc, pos);
+        return listed(mc.world.getBlockState(pos)) && diggable(mc, pos);
     }
 
     private void release(MinecraftClient mc) {
@@ -261,6 +300,7 @@ public class AutoMiner extends Module {
         pause(mc);
         plan.clear();
         skip.clear();
+        ores.clear();
         ore = null;
         lastOre = null;
     }
@@ -272,6 +312,7 @@ public class AutoMiner extends Module {
     @Override void onSettingChanged() {
         plan.clear();
         skip.clear();
+        ores.clear();
         ore = null;
     }
 
