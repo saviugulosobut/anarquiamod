@@ -88,6 +88,11 @@ public final class Modules {
             }
         },
         PLAYER_ESP,
+        new Esp.EntityEsp(),
+        new Esp.StorageEsp(),
+        new Esp.BlockEsp(),
+        new Esp.Nametags(),
+        new Waypoints(),
         NO_WEATHER,
         NO_PARTICLES,
         Perf.ENTITY_CULL,
