@@ -46,7 +46,12 @@ final class Extras {
     static class AutoEat extends Module {
         private int previous = -1;
 
-        AutoEat() { super("AutoEat", Category.PLAYER); }
+        AutoEat() {
+            super("AutoEat", Category.PLAYER);
+            option("VidaGapple", 12, 0, 20, 2);
+            option("Fome", 14, 2, 18, 2);
+            choice("Gapple", 0, "Qualquer", "Comum", "Encantada");
+        }
 
         @Override public void tick(MinecraftClient mc) {
             if (mc.currentScreen != null) { onDisable(mc); return; }
@@ -62,13 +67,13 @@ final class Extras {
         // vida baixa: maca dourada; fome: qualquer comida segura da hotbar
         private int choose(MinecraftClient mc) {
             var p = mc.player;
-            if (p.getHealth() <= 12) {
+            if (p.getHealth() <= val(0)) {
                 for (int i = 0; i < 9; i++) {
                     ItemStack s = p.getInventory().getStack(i);
-                    if (s.isOf(Items.ENCHANTED_GOLDEN_APPLE) || s.isOf(Items.GOLDEN_APPLE)) return i;
+                    if (val(2) != 1 && s.isOf(Items.ENCHANTED_GOLDEN_APPLE) || val(2) != 2 && s.isOf(Items.GOLDEN_APPLE)) return i;
                 }
             }
-            if (p.getHungerManager().getFoodLevel() > 14) return -1;
+            if (p.getHungerManager().getFoodLevel() > val(1)) return -1;
             for (int i = 0; i < 9; i++) {
                 ItemStack s = p.getInventory().getStack(i);
                 if (s.get(DataComponentTypes.FOOD) == null || s.isOf(Items.ROTTEN_FLESH) || s.isOf(Items.SPIDER_EYE)

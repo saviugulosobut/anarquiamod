@@ -17,9 +17,18 @@ public final class Modules {
 
     public static final List<Module> ALL = List.of(
         new Module("AutoTotem", Module.Category.COMBAT) {
+            private int wait;
+
+            {
+                option("Vida", 36, 4, 36, 2);
+                option("Atraso", 0, 0, 10, 1);
+            }
+
             @Override public void tick(MinecraftClient mc) {
                 var p = mc.player;
-                if (p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
+                if (p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) { wait = val(1); return; }
+                if (p.getHealth() + p.getAbsorptionAmount() > val(0)) return;
+                if (wait > 0) { wait--; return; }
                 if (p.currentScreenHandler != p.playerScreenHandler || !p.currentScreenHandler.getCursorStack().isEmpty()) return;
                 for (int i = 0; i < 36; i++) {
                     if (!p.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
@@ -30,6 +39,10 @@ public final class Modules {
             }
         },
         new Extras.AutoArmor(),
+        new Combat.AutoWeapon(),
+        new Combat.CrystalAssist(),
+        new Combat.ArmorAlert(),
+        new Combat.CombatHud(),
         new Module("Sprint", Module.Category.MOVEMENT) {
             @Override public void tick(MinecraftClient mc) {
                 var p = mc.player;
@@ -75,8 +88,12 @@ public final class Modules {
 
     static {
         Map<String, String> desc = Map.ofEntries(
-            Map.entry("AutoTotem", "Mantem um totem na mao secundaria."),
+            Map.entry("AutoTotem", "Poe um totem na mao secundaria quando a vida fica ate o valor escolhido (36 = sempre)."),
             Map.entry("AutoArmor", "Veste a melhor armadura do inventario."),
+            Map.entry("AutoWeapon", "Ao segurar ataque em um ser vivo, seleciona a melhor arma da hotbar."),
+            Map.entry("CrystalAssist", "Quebra o cristal que esta na sua mira. Nao mira sozinho."),
+            Map.entry("AvisoArmadura", "Avisa quando uma peca esta com pouca durabilidade."),
+            Map.entry("CombatHUD", "Contadores, durabilidade da armadura e vida do alvo na mira."),
             Map.entry("Sprint", "Corre automaticamente ao andar para frente."),
             Map.entry("AutoWalk", "Mantem a tecla de andar pressionada."),
             Map.entry("AutoRespawn", "Renasce sozinho ao morrer."),
