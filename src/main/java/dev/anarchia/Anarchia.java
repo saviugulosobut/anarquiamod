@@ -14,14 +14,15 @@ import org.slf4j.LoggerFactory;
 
 public class Anarchia implements ClientModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("Anarchia");
+    static KeyBinding menuKey;
 
     @Override public void onInitializeClient() {
         Config.load();
-        KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "Abrir menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Anarchia Client"));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (menu.wasPressed()) mc.setScreen(new MenuScreen());
+            while (menuKey.wasPressed()) mc.setScreen(new MenuScreen());
             if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
             for (Module m : Modules.ALL) {
                 if (!m.enabled) continue;
@@ -45,8 +46,9 @@ public class Anarchia implements ClientModInitializer {
                 mc.getCurrentFps(), p.getBlockX(), p.getBlockY(), p.getBlockZ(),
                 p.getInventory().count(Items.TOTEM_OF_UNDYING)), 4, y, 0xFFFFFFFF);
             for (Module m : Modules.ALL) {
-                if (m.enabled) ctx.drawTextWithShadow(mc.textRenderer, m.name, 4, y += 11, 0xFFB388FF);
+                if (m.enabled) ctx.drawTextWithShadow(mc.textRenderer, m.name, 4, y += 11, Theme.accentColor());
             }
+            Theme.drawNotes(ctx);
         });
     }
 }
