@@ -15,6 +15,9 @@ public final class Modules {
     public static final Module NO_WEATHER = new Module("NoWeather", Module.Category.PERFORMANCE) {};
     public static final Module NO_PARTICLES = new Module("NoParticles", Module.Category.PERFORMANCE) {};
     public static final Module SAFE_WALK = new Module("SafeWalk", Module.Category.MOVEMENT) {};
+    public static final ParticleFilter PARTICLE_FILTER = new ParticleFilter();
+    public static final Module NO_CLOUDS = new Module("SemNuvens", Module.Category.PERFORMANCE) {};
+    public static final Module NO_ANIMATIONS = new Module("SemAnimacoes", Module.Category.PERFORMANCE) {};
 
     public static final List<Module> ALL = List.of(
         new Module("AutoTotem", Module.Category.COMBAT) {
@@ -93,8 +96,12 @@ public final class Modules {
         new Esp.BlockEsp(),
         new Esp.Nametags(),
         new Waypoints(),
+        new AnarchyMode(),
         NO_WEATHER,
+        NO_CLOUDS,
+        NO_ANIMATIONS,
         NO_PARTICLES,
+        PARTICLE_FILTER,
         Perf.ENTITY_CULL,
         Perf.BLOCK_CULL,
         Perf.HIDE_ITEMS,
@@ -122,6 +129,8 @@ public final class Modules {
             Map.entry("Fullbright", "Visao noturna apenas no seu cliente."),
             Map.entry("PlayerESP", "Contorno nos jogadores carregados."),
             Map.entry("NoWeather", "Nao desenha chuva nem neve."),
+            Map.entry("SemNuvens", "Nao desenha nuvens."),
+            Map.entry("SemAnimacoes", "Congela texturas animadas (agua, lava, fogo)."),
             Map.entry("NoParticles", "Bloqueia particulas novas."),
             Map.entry("CullEntidades", "Nao desenha entidades alem da distancia (jogadores sempre aparecem)."),
             Map.entry("CullBlocos", "Nao desenha baus, placas etc. alem da distancia."),

@@ -13,4 +13,9 @@ public class WorldRendererMixin {
     private void anarchia$noWeather(CallbackInfo ci) {
         if (Modules.NO_WEATHER.enabled) ci.cancel();
     }
+
+    @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
+    private void anarchia$noClouds(CallbackInfo ci) {
+        if (Modules.NO_CLOUDS.enabled) ci.cancel();
+    }
 }
