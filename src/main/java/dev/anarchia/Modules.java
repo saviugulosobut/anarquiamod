@@ -14,6 +14,7 @@ public final class Modules {
     public static final Module PLAYER_ESP = new Module("PlayerESP", Module.Category.RENDER) {};
     public static final Module NO_WEATHER = new Module("NoWeather", Module.Category.PERFORMANCE) {};
     public static final Module NO_PARTICLES = new Module("NoParticles", Module.Category.PERFORMANCE) {};
+    public static final Module SAFE_WALK = new Module("SafeWalk", Module.Category.MOVEMENT) {};
 
     public static final List<Module> ALL = List.of(
         new Module("AutoTotem", Module.Category.COMBAT) {
@@ -51,6 +52,9 @@ public final class Modules {
             }
         },
         new Extras.AutoWalk(),
+        SAFE_WALK,
+        new Movement.AutoJump(),
+        new Movement.ElytraHelper(),
         new Module("AutoRespawn", Module.Category.PLAYER) {
             @Override public void tick(MinecraftClient mc) {
                 if (mc.player.isDead()) {
@@ -59,6 +63,13 @@ public final class Modules {
                 }
             }
         },
+        new Movement.AntiAfk(),
+        new Movement.AutoTool(),
+        new Movement.FastPlace(),
+        new Movement.FastBreak(),
+        new Movement.AutoReplenish(),
+        new Movement.ItemSaver(),
+        new Movement.DurabilityAlert(),
         MINER,
         new Inventory.AutoSell(),
         new Inventory.Manager(),
@@ -96,6 +107,7 @@ public final class Modules {
             Map.entry("CombatHUD", "Contadores, durabilidade da armadura e vida do alvo na mira."),
             Map.entry("Sprint", "Corre automaticamente ao andar para frente."),
             Map.entry("AutoWalk", "Mantem a tecla de andar pressionada."),
+            Map.entry("SafeWalk", "Impede cair de beiradas sem precisar agachar."),
             Map.entry("AutoRespawn", "Renasce sozinho ao morrer."),
             Map.entry("AutoMiner", "Minera o que esta ao alcance. Nao anda: nos modos tunel, corredor e area, avance voce."),
             Map.entry("AutoSell", "Envia o comando de venda quando o inventario enche. So funciona se o servidor tiver o comando."),
@@ -111,6 +123,6 @@ public final class Modules {
             Map.entry("OcultarItens", "Nao desenha itens no chao alem da distancia."),
             Map.entry("LimitarPartic", "Limita particulas novas por tick."),
             Map.entry("DistDinamica", "Ajusta a distancia de renderizacao para buscar o FPS escolhido."));
-        ALL.forEach(m -> m.desc = desc.getOrDefault(m.name, ""));
+        ALL.forEach(m -> m.desc = desc.getOrDefault(m.name, m.desc));
     }
 }
