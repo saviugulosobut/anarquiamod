@@ -9,6 +9,9 @@ import java.util.List;
 
 public final class Modules {
     public static final AutoMiner MINER = new AutoMiner();
+    public static final Module PLAYER_ESP = new Module("PlayerESP", Module.Category.RENDER) {};
+    public static final Module NO_WEATHER = new Module("NoWeather", Module.Category.PERFORMANCE) {};
+    public static final Module NO_PARTICLES = new Module("NoParticles", Module.Category.PERFORMANCE) {};
 
     public static final List<Module> ALL = List.of(
         new Module("AutoTotem", Module.Category.COMBAT) {
@@ -24,6 +27,7 @@ public final class Modules {
                 }
             }
         },
+        new Extras.AutoArmor(),
         new Module("Sprint", Module.Category.MOVEMENT) {
             @Override public void tick(MinecraftClient mc) {
                 var p = mc.player;
@@ -31,6 +35,7 @@ public final class Modules {
                         && p.getHungerManager().getFoodLevel() > 6) p.setSprinting(true);
             }
         },
+        new Extras.AutoWalk(),
         new Module("AutoRespawn", Module.Category.PLAYER) {
             @Override public void tick(MinecraftClient mc) {
                 if (mc.player.isDead()) {
@@ -40,6 +45,7 @@ public final class Modules {
             }
         },
         MINER,
+        new Extras.AutoEat(),
         new Module("Fullbright", Module.Category.RENDER) {
             @Override public void tick(MinecraftClient mc) {
                 var current = mc.player.getStatusEffect(StatusEffects.NIGHT_VISION);
@@ -51,6 +57,9 @@ public final class Modules {
                 var current = mc.player.getStatusEffect(StatusEffects.NIGHT_VISION);
                 if (current != null && current.isInfinite()) mc.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
             }
-        }
+        },
+        PLAYER_ESP,
+        NO_WEATHER,
+        NO_PARTICLES
     );
 }

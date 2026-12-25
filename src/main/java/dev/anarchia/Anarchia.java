@@ -26,7 +26,9 @@ public class Anarchia implements ClientModInitializer {
             for (Module m : Modules.ALL) {
                 if (!m.enabled) continue;
                 try {
-                    m.tick(mc);
+                    // nao minera enquanto come
+                    if (m == Modules.MINER && Extras.eating) m.onDisable(mc);
+                    else m.tick(mc);
                 } catch (RuntimeException e) {
                     LOG.error("Modulo {} desativado por erro", m.name, e);
                     m.toggle();

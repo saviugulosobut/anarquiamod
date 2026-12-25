@@ -3,7 +3,7 @@ package dev.anarchia;
 import net.minecraft.client.MinecraftClient;
 
 public abstract class Module {
-    public enum Category { COMBAT, MOVEMENT, PLAYER, AUTOMATION, RENDER }
+    public enum Category { COMBAT, MOVEMENT, PLAYER, AUTOMATION, RENDER, PERFORMANCE }
 
     public final String name;
     public final Category category;
