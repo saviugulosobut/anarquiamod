@@ -25,6 +25,7 @@ public class BaseFinder extends Module {
     public record Find(BlockPos pos, int count) {}
 
     public final Map<Long, Find> finds = new LinkedHashMap<>();
+    private final Walker walker = new Walker();
     private World world;
     private int cursor;
 
@@ -44,6 +45,20 @@ public class BaseFinder extends Module {
         cursor = 0;
     }
 
+    void walkTo(MinecraftClient mc, BlockPos pos) {
+        if (!enabled) toggle();
+        world = mc.world;
+        walker.start(mc, pos);
+    }
+
+    void stopWalking(MinecraftClient mc) {
+        walker.stop(mc);
+    }
+
+    @Override public void onDisable(MinecraftClient mc) {
+        walker.stop(mc);
+    }
+
     @Override void onSettingChanged() {
         clear();
     }
@@ -51,8 +66,10 @@ public class BaseFinder extends Module {
     @Override public void tick(MinecraftClient mc) {
         if (world != mc.world) {
             world = mc.world;
+            walker.stop(mc);
             clear();
         }
+        walker.tick(mc);
         Set<Block> wanted = new HashSet<>();
         for (String id : list) {
             Identifier identifier = Identifier.tryParse(id);

@@ -47,7 +47,8 @@ class ModuleScreen extends Screen {
             y += 22;
         }
         if (module == Modules.FINDER) {
-            button(x, y, 260, "Limpar resultados", Modules.FINDER::clear);
+            button(x, y, 128, "Lista de bases", () -> client.setScreen(new BaseListScreen(this)));
+            button(x + 132, y, 128, "Limpar resultados", Modules.FINDER::clear);
             y += 22;
         }
         button(x, y, 260, "Voltar", this::close);
