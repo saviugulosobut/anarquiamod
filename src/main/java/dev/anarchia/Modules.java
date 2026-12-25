@@ -106,7 +106,7 @@ public final class Modules {
             Map.entry("AutoArmor", "Veste a melhor armadura do inventario."),
             Map.entry("AutoWeapon", "Ao segurar ataque em um ser vivo, seleciona a melhor arma da hotbar."),
             Map.entry("CrystalAssist", "Quebra o cristal que esta na sua mira. Nao mira sozinho."),
-            Map.entry("AutoPlay", "PvP com cristal automatico. Ataca qualquer jogador fora de Amigos. Agache para desligar."),
+            Map.entry("AutoPlay", "PvP com cristal automatico. Ataca qualquer jogador fora de Amigos."),
             Map.entry("AvisoArmadura", "Avisa quando uma peca esta com pouca durabilidade."),
             Map.entry("CombatHUD", "Contadores, durabilidade da armadura e vida do alvo na mira."),
             Map.entry("Sprint", "Corre automaticamente ao andar para frente."),

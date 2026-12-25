@@ -7,7 +7,6 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -17,7 +16,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.explosion.Explosion;
 import java.util.Arrays;
 
-/** PvP com cristal automatico. Agachar desliga. */
+/** PvP com cristal automatico. Liga e desliga pelo menu ou pela tecla escolhida. */
 public class AutoPlay extends Module {
     private static final double REACH = 4.5;
     private int wait;
@@ -35,10 +34,6 @@ public class AutoPlay extends Module {
         var player = mc.player;
         if (mc.currentScreen != null || player.isDead()) {
             release(mc);
-            return;
-        }
-        if (mc.options.sneakKey.isPressed()) {
-            toggle();
             return;
         }
         // totem sempre na mao; outros modulos de andar atrapalham
