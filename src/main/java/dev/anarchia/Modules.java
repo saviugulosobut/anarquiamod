@@ -6,9 +6,11 @@ import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.Items;
 import net.minecraft.screen.slot.SlotActionType;
 import java.util.List;
+import java.util.Map;
 
 public final class Modules {
     public static final AutoMiner MINER = new AutoMiner();
+    public static final BaseFinder FINDER = new BaseFinder();
     public static final Module PLAYER_ESP = new Module("PlayerESP", Module.Category.RENDER) {};
     public static final Module NO_WEATHER = new Module("NoWeather", Module.Category.PERFORMANCE) {};
     public static final Module NO_PARTICLES = new Module("NoParticles", Module.Category.PERFORMANCE) {};
@@ -45,6 +47,9 @@ public final class Modules {
             }
         },
         MINER,
+        new Inventory.AutoSell(),
+        new Inventory.Manager(),
+        FINDER,
         new Extras.AutoEat(),
         new Module("Fullbright", Module.Category.RENDER) {
             @Override public void tick(MinecraftClient mc) {
@@ -67,4 +72,28 @@ public final class Modules {
         Perf.LIMIT,
         Perf.DYNAMIC
     );
+
+    static {
+        Map<String, String> desc = Map.ofEntries(
+            Map.entry("AutoTotem", "Mantem um totem na mao secundaria."),
+            Map.entry("AutoArmor", "Veste a melhor armadura do inventario."),
+            Map.entry("Sprint", "Corre automaticamente ao andar para frente."),
+            Map.entry("AutoWalk", "Mantem a tecla de andar pressionada."),
+            Map.entry("AutoRespawn", "Renasce sozinho ao morrer."),
+            Map.entry("AutoMiner", "Minera o que esta ao alcance. Nao anda: nos modos tunel, corredor e area, avance voce."),
+            Map.entry("AutoSell", "Envia o comando de venda quando o inventario enche. So funciona se o servidor tiver o comando."),
+            Map.entry("InvManager", "Joga fora os itens da lista. Poupa itens encantados ou renomeados."),
+            Map.entry("BaseFinder", "Procura os blocos da lista nos chunks carregados e salva as coordenadas."),
+            Map.entry("AutoEat", "Come quando ha fome e usa maca dourada com vida baixa."),
+            Map.entry("Fullbright", "Visao noturna apenas no seu cliente."),
+            Map.entry("PlayerESP", "Contorno nos jogadores carregados."),
+            Map.entry("NoWeather", "Nao desenha chuva nem neve."),
+            Map.entry("NoParticles", "Bloqueia particulas novas."),
+            Map.entry("CullEntidades", "Nao desenha entidades alem da distancia (jogadores sempre aparecem)."),
+            Map.entry("CullBlocos", "Nao desenha baus, placas etc. alem da distancia."),
+            Map.entry("OcultarItens", "Nao desenha itens no chao alem da distancia."),
+            Map.entry("LimitarPartic", "Limita particulas novas por tick."),
+            Map.entry("DistDinamica", "Ajusta a distancia de renderizacao para buscar o FPS escolhido."));
+        ALL.forEach(m -> m.desc = desc.getOrDefault(m.name, ""));
+    }
 }

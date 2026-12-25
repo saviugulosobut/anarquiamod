@@ -2,9 +2,7 @@ package dev.anarchia;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
@@ -21,12 +19,12 @@ public class MenuScreen extends Screen {
     private static final int SETTINGS = CATEGORIES.length;
     private static int selected;
 
-    private record Hit(int x, int y, int w, int h, Runnable action) {}
+    private record Hit(int x, int y, int w, int h, Runnable left, Runnable right) {}
     private final List<Hit> hits = new ArrayList<>();
     private final Map<Module, Float> knobs = new HashMap<>();
     private final long opened = Util.getMeasuringTimeMs();
-    private String search = "", block = "";
-    private boolean typingBlock, draggingScale;
+    private String search = "";
+    private boolean draggingScale, waitingKey;
     private float pendingScale = Theme.scale;
     private int dropdown, scroll, maxScroll, viewTop = 32;
     private float s = 1, ox, oy;
@@ -68,14 +66,12 @@ public class MenuScreen extends Screen {
                 search = "";
                 scroll = 0;
                 dropdown = 0;
-                typingBlock = false;
             });
         }
 
         ctx.fill(104, 8, 412, 26, c.card());
-        if (!typingBlock) ctx.fill(104, 25, 412, 26, Theme.accentColor());
+        ctx.fill(104, 25, 412, 26, Theme.accentColor());
         text(ctx, search.isEmpty() ? "Pesquisar modulo..." : search + "_", 110, 13, search.isEmpty() ? c.muted() : c.text());
-        hit(104, 8, 308, 18, () -> typingBlock = false);
 
         if (search.isEmpty() && selected == SETTINGS) settings(ctx, mx, my);
         else modules(ctx, mx, my, delta);
@@ -83,8 +79,8 @@ public class MenuScreen extends Screen {
         Theme.drawNotes(ctx);
     }
 
-    // botoes de perfil no topo da pagina Performance
-    private void profiles(DrawContext ctx, int mx, int my) {
+    // botoes de perfil de video no topo da pagina Performance
+    private void videoProfiles(DrawContext ctx, int mx, int my) {
         var c = Theme.colors();
         for (int i = 0; i <= Perf.PROFILES.size(); i++) {
             int x = 104 + i * 62;
@@ -92,7 +88,10 @@ public class MenuScreen extends Screen {
             ctx.fill(x, 32, x + 60, 52, inside(mx, my, x, 32, 60, 20) ? c.hover() : c.card());
             ctx.fill(x, 51, x + 60, 52, Theme.accentColor());
             text(ctx, profile == null ? "Restaurar" : profile.name(), x + 6, 38, c.text());
-            hit(x, 32, 60, 20, profile == null ? Perf::restore : () -> Perf.apply(profile));
+            hit(x, 32, 60, 20, () -> {
+                if (profile == null) Perf.restore();
+                else Perf.apply(profile);
+            });
         }
     }
 
@@ -100,83 +99,46 @@ public class MenuScreen extends Screen {
         var c = Theme.colors();
         String query = search.toLowerCase(Locale.ROOT);
         Module.Category category = query.isEmpty() && selected < SETTINGS ? CATEGORIES[selected] : null;
-        boolean editor = category == Module.Category.AUTOMATION;
         viewTop = 32;
         if (category == Module.Category.PERFORMANCE) {
-            profiles(ctx, mx, my);
+            videoProfiles(ctx, mx, my);
             viewTop = 56;
         }
-        ctx.enableScissor((int) (ox + 100 * s), (int) (oy + viewTop * s), (int) (ox + 416 * s), (int) (oy + 252 * s));
+        ctx.enableScissor((int) (ox + 100 * s), (int) (oy + viewTop * s), (int) (ox + 416 * s), (int) (oy + 240 * s));
         int n = 0;
         for (Module m : Modules.ALL) {
             if (query.isEmpty() ? m.category != category : !m.name.toLowerCase(Locale.ROOT).contains(query)) continue;
             int x = 104 + (n % 2) * 158, y = viewTop + (n / 2) * 38 - scroll;
             n++;
-            boolean hover = inside(mx, my, x, y, 150, 34) && my >= viewTop && my < 252;
+            boolean hover = inside(mx, my, x, y, 150, 34) && my >= viewTop && my < 240;
             ctx.fill(x, y, x + 150, y + 34, hover ? c.hover() : c.card());
             text(ctx, m.name, x + 8, y + 7, c.text());
-            text(ctx, m.optName == null ? pretty(m.category) : m.optName + " " + m.value, x + 8, y + 21, c.muted());
+            text(ctx, m.key < 0 ? pretty(m.category) : "Tecla " + Anarchia.keyName(m.key), x + 8, y + 21, c.muted());
             float goal = m.enabled ? 1 : 0;
             float knob = knobs.getOrDefault(m, goal);
             knob = Theme.animations ? knob + (goal - knob) * Math.min(1f, delta * 0.5f) : goal;
             knobs.put(m, knob);
             toggle(ctx, x + 118, y + 5, knob, m.enabled);
-            viewHit(x, y, 150, 34, m::toggle);
-            if (m.optName != null) {
-                // registrados depois do card, entao tem prioridade no clique
-                small(ctx, x + 92, y + 19, "-", () -> m.change(-1));
-                small(ctx, x + 120, y + 19, "+", () -> m.change(1));
-            }
+            int top = Math.max(y, viewTop), bottom = Math.min(y + 34, 240);
+            if (bottom > top) hits.add(new Hit(x, top, 150, bottom - top, m::toggle,
+                () -> client.setScreen(new ModuleScreen(this, m))));
         }
-        int end = viewTop + ((n + 1) / 2) * 38 - scroll;
-        if (n == 0) {
-            text(ctx, query.isEmpty() ? "Nenhum modulo nesta categoria ainda" : "Nada encontrado", 108, 40, c.muted());
-            end = 56 - scroll;
-        }
-        if (editor) {
-            text(ctx, "Blocos do AutoMiner (clique no X para remover)", 104, end + 4, c.muted());
-            int y = end + 18;
-            ctx.fill(104, y, 392, y + 18, c.card());
-            if (typingBlock) ctx.fill(104, y + 17, 392, y + 18, Theme.accentColor());
-            text(ctx, block.isEmpty() && !typingBlock ? "ex: iron_ore" : block + (typingBlock ? "_" : ""), 110, y + 5,
-                block.isEmpty() ? c.muted() : c.text());
-            viewHit(104, y, 288, 18, () -> typingBlock = true);
-            ctx.fill(394, y, 412, y + 18, Theme.accentColor());
-            text(ctx, "+", 400, y + 5, 0xFFFFFFFF);
-            viewHit(394, y, 18, 18, this::addBlock);
-            y += 22;
-            for (String id : Modules.MINER.blocks) {
-                ctx.fill(104, y, 412, y + 16, c.card());
-                text(ctx, id, 110, y + 4, c.text());
-                text(ctx, "X", 400, y + 4, 0xFFEF4444);
-                viewHit(394, y, 18, 16, () -> {
-                    Modules.MINER.blocks.remove(id);
-                    Config.save();
-                });
-                y += 18;
-            }
-            end = y;
-        }
+        if (n == 0) text(ctx, query.isEmpty() ? "Nenhum modulo nesta categoria ainda" : "Nada encontrado", 108, 40, c.muted());
         ctx.disableScissor();
-        maxScroll = Math.max(0, end + scroll - 252);
+        text(ctx, "Esquerdo liga, direito abre opcoes", 104, 246, c.muted());
+        maxScroll = Math.max(0, viewTop + ((n + 1) / 2) * 38 - 240);
         scroll = Math.min(scroll, maxScroll);
-    }
-
-    private void small(DrawContext ctx, int x, int y, String label, Runnable action) {
-        ctx.fill(x, y, x + 22, y + 13, Theme.colors().sidebar());
-        text(ctx, label, x + 8, y + 3, Theme.colors().text());
-        viewHit(x, y, 22, 13, action);
     }
 
     private void settings(DrawContext ctx, int mx, int my) {
         var c = Theme.colors();
-        String[] labels = {"Tema", "Cor", "Escala", "Animacoes", "Notificacoes"};
+        String[] labels = {"Tema", "Cor", "Escala", "Animacoes", "Notificacoes", "Tecla do menu", "Perfis"};
         for (int i = 0; i < labels.length; i++) {
             int y = 34 + i * 28;
             ctx.fill(104, y, 412, y + 24, c.card());
             text(ctx, labels[i], 112, y + 8, c.text());
         }
-        button(ctx, 300, 37, Theme.colors().name(), () -> dropdown = dropdown == 1 ? 0 : 1);
+        button(ctx, 300, 37, c.name(), () -> dropdown = dropdown == 1 ? 0 : 1);
         button(ctx, 300, 65, Theme.ACCENTS.get(Theme.accent).name(), () -> dropdown = dropdown == 2 ? 0 : 2);
 
         // escala: 0.75 a 1.5, aplicada ao soltar o mouse
@@ -191,6 +153,9 @@ public class MenuScreen extends Screen {
         hit(104, 118, 308, 24, () -> { Theme.animations = !Theme.animations; Config.save(); });
         toggle(ctx, 380, 152, Theme.notifications ? 1 : 0, Theme.notifications);
         hit(104, 146, 308, 24, () -> { Theme.notifications = !Theme.notifications; Config.save(); });
+        button(ctx, 300, 177, waitingKey ? "Aperte..." : Anarchia.menuKey.getBoundKeyLocalizedText().getString(),
+            () -> waitingKey = true);
+        button(ctx, 300, 205, "Abrir", () -> client.setScreen(new ProfilesScreen(this)));
 
         if (dropdown == 0) return;
         boolean themes = dropdown == 1;
@@ -216,7 +181,6 @@ public class MenuScreen extends Screen {
     private void button(DrawContext ctx, int x, int y, String label, Runnable action) {
         ctx.fill(x, y, x + 104, y + 18, Theme.colors().hover());
         text(ctx, label, x + 8, y + 5, Theme.colors().text());
-        text(ctx, "v", x + 92, y + 5, Theme.colors().muted());
         hit(x, y, 104, 18, action);
     }
 
@@ -231,13 +195,7 @@ public class MenuScreen extends Screen {
     }
 
     private void hit(int x, int y, int w, int h, Runnable action) {
-        hits.add(new Hit(x, y, w, h, action));
-    }
-
-    // area clicavel cortada pela janela de rolagem
-    private void viewHit(int x, int y, int w, int h, Runnable action) {
-        int top = Math.max(y, viewTop), bottom = Math.min(y + h, 252);
-        if (bottom > top) hit(x, top, w, bottom - top, action);
+        hits.add(new Hit(x, y, w, h, action, null));
     }
 
     private static boolean inside(int mx, int my, int x, int y, int w, int h) {
@@ -249,37 +207,21 @@ public class MenuScreen extends Screen {
         return n.charAt(0) + n.substring(1).toLowerCase(Locale.ROOT);
     }
 
-    private void addBlock() {
-        Identifier id = Identifier.tryParse(block.trim());
-        if (block.isBlank() || id == null || !Registries.BLOCK.containsId(id)) {
-            Theme.notify("Bloco invalido");
-            return;
-        }
-        Modules.MINER.blocks.add(id.toString());
-        block = "";
-        Config.save();
-    }
-
     private void type(String value) {
-        if (typingBlock) block = limit(block + value);
-        else {
-            search = limit(search + value);
-            scroll = 0;
-            dropdown = 0;
-        }
-    }
-
-    private static String limit(String value) {
-        return value.length() > 48 ? value.substring(0, 48) : value;
+        String next = search + value;
+        search = next.length() > 48 ? next.substring(0, 48) : next;
+        scroll = 0;
+        dropdown = 0;
     }
 
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return false;
         int mx = (int) ((mouseX - ox) / s), my = (int) ((mouseY - oy) / s);
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
             if (!inside(mx, my, h.x(), h.y(), h.w(), h.h())) continue;
-            h.action().run();
+            Runnable action = button == 0 ? h.left() : button == 1 ? h.right() : null;
+            if (action == null) return false;
+            action.run();
             if (draggingScale) drag(mouseX);
             return true;
         }
@@ -312,26 +254,26 @@ public class MenuScreen extends Screen {
     }
 
     @Override public boolean charTyped(char chr, int modifiers) {
-        type(String.valueOf(chr));
+        if (!waitingKey) type(String.valueOf(chr));
         return true;
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (waitingKey) {
+            waitingKey = false;
+            if (keyCode != GLFW.GLFW_KEY_ESCAPE) Anarchia.setMenuKey(keyCode);
+            return true;
+        }
         if (Anarchia.menuKey.matchesKey(keyCode, scanCode)) {
             close();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
-            if (typingBlock && !block.isEmpty()) block = block.substring(0, block.length() - 1);
-            else if (!typingBlock && !search.isEmpty()) search = search.substring(0, search.length() - 1);
+            if (!search.isEmpty()) search = search.substring(0, search.length() - 1);
             return true;
         }
         if (isPaste(keyCode)) {
             type(client.keyboard.getClipboard().trim());
-            return true;
-        }
-        if (typingBlock && keyCode == GLFW.GLFW_KEY_ENTER) {
-            addBlock();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
