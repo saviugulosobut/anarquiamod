@@ -2,30 +2,37 @@ package dev.anarchia;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
-import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.chunk.WorldChunk;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** Minera o que estiver ao alcance e visivel. Nao anda ate os blocos. */
+/** Minera os blocos da lista; no modo Blocos pode cavar ate eles e recolher o drop. */
 public class AutoMiner extends Module {
-    private BlockPos target;
-    private int cooldown;
+    private BlockPos target, digging, step, ore, lastOre;
+    private int cooldown, stepTicks, pickTicks, age;
+    private boolean walking;
     private final List<BlockPos> plan = new ArrayList<>();
-    private World planWorld;
+    private final List<BlockPos> clear = new ArrayList<>();
+    private final Set<BlockPos> skip = new HashSet<>();
+    private World planWorld, world;
 
     AutoMiner() {
         super("AutoMiner", Category.AUTOMATION);
@@ -34,18 +41,29 @@ public class AutoMiner extends Module {
         option("Intervalo", 0, 0, 40, 2);
         option("Alcance", 5, 2, 6, 1);
         option("Tamanho", 16, 4, 64, 4);
+        choice("Andar", 0, "Sim", "Nao");
     }
 
     public boolean isMining() {
-        return enabled && target != null;
+        return enabled && target() != null;
     }
 
     public BlockPos target() {
-        return target;
+        return target != null ? target : digging;
     }
 
     @Override public void tick(MinecraftClient mc) {
+        if (world != mc.world) {
+            world = mc.world;
+            reset(mc);
+        }
         if (mc.currentScreen != null) { pause(mc); return; }
+        boolean walk = val(0) == 0 && val(4) == 0;
+        if (walk && (mc.player.hurtTime > 0 || mc.options.backKey.isPressed() || mc.options.sneakKey.isPressed())) {
+            mc.player.sendMessage(Text.literal("AutoMiner parado: dano ou cancelado"), false);
+            toggle();
+            return;
+        }
         if (mc.player.getInventory().getEmptySlot() == -1) {
             pause(mc);
             mc.player.sendMessage(Text.literal("AutoMiner pausado: inventario cheio"), true);
@@ -55,37 +73,206 @@ public class AutoMiner extends Module {
         if (val(0) != 0 && (plan.isEmpty() || planWorld != mc.world)) makePlan(mc);
         BlockHitResult hit = target == null ? null : visible(mc, target);
         if (hit == null || !wanted(mc, target)) {
-            boolean broke = target != null && mc.world.getBlockState(target).isAir();
-            pause(mc);
-            if (broke && val(1) > 0) { cooldown = val(1); return; }
-            hit = findTarget(mc);
-            if (hit == null) return;
+            if (target != null) {
+                boolean broke = mc.world.getBlockState(target).isAir();
+                if (broke) {
+                    lastOre = target;
+                    pickTicks = 0;
+                }
+                pause(mc);
+                if (broke && val(1) > 0) { cooldown = val(1); return; }
+            }
+            // enquanto caminha, procura ao alcance so a cada 5 ticks (celular fraco)
+            hit = walk && ++age % 5 != 0 ? null : findTarget(mc);
+            if (hit == null) {
+                if (walk) navigate(mc);
+                return;
+            }
+            release(mc);
+            step = null;
+            digging = null;
             target = hit.getBlockPos();
         }
-        if (!pickTool(mc, mc.world.getBlockState(target))) {
+        mine(mc, target, hit);
+    }
+
+    private void mine(MinecraftClient mc, BlockPos pos, BlockHitResult hit) {
+        if (!pickTool(mc, mc.world.getBlockState(pos))) {
             pause(mc);
+            cooldown = 20;
             mc.player.sendMessage(Text.literal("AutoMiner: sem ferramenta adequada"), true);
             return;
         }
         look(mc, hit.getPos());
-        if (mc.interactionManager.updateBlockBreakingProgress(target, hit.getSide())) {
+        if (mc.interactionManager.updateBlockBreakingProgress(pos, hit.getSide())) {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
     }
 
+    // um passo por vez: escolhe a casa vizinha, abre espaco e anda ate ela
+    private void navigate(MinecraftClient mc) {
+        var player = mc.player;
+        BlockPos cur = BlockPos.ofFloored(player.getX(), player.getY() + 0.5, player.getZ());
+        if (step == null) {
+            digging = null;
+            if (!player.isOnGround()) return;
+            BlockPos goal = null;
+            if (lastOre != null) {
+                var drops = mc.world.getEntitiesByClass(ItemEntity.class, new Box(lastOre).expand(4), e -> true);
+                if (drops.isEmpty() || ++pickTicks > 40) lastOre = null;
+                else goal = drops.get(0).getBlockPos();
+            }
+            if (goal == null) {
+                if (ore == null || !isOre(mc, ore)) ore = nearestOre(mc);
+                if (ore == null) {
+                    release(mc);
+                    cooldown = 60;
+                    player.sendMessage(Text.literal("AutoMiner: nenhum minerio em ate 32 blocos"), true);
+                    return;
+                }
+                goal = ore;
+            }
+            int dx = goal.getX() - cur.getX(), dy = goal.getY() - cur.getY(), dz = goal.getZ() - cur.getZ();
+            Direction dir = dx == 0 && dz == 0 ? player.getHorizontalFacing()
+                : Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+            // nunca cava reto para baixo: desce e sobe em escada
+            int rise = dy < 0 ? -1 : dy > 1 ? 1 : 0;
+            BlockPos next = dx == 0 && dz == 0 && rise == 0 ? cur : cur.offset(dir).up(rise);
+            boolean floor = solid(mc, next.down()) || rise <= 0 && solid(mc, next.down(2));
+            if (!floor) { fail(mc); return; }
+            clear.clear();
+            if (rise > 0) clear.add(cur.up(2));
+            if (rise < 0) clear.add(next.up(2));
+            clear.add(next.up());
+            clear.add(next);
+            step = next;
+            stepTicks = 0;
+        }
+        if (++stepTicks > 200) { fail(mc); return; }
+        boolean blocked = false;
+        for (BlockPos pos : clear) {
+            if (!mc.world.getFluidState(pos).isEmpty()) { fail(mc); return; }
+            if (!solid(mc, pos)) continue;
+            if (!diggable(mc, pos)) { fail(mc); return; }
+            blocked = true;
+            BlockHitResult hit = visible(mc, pos);
+            if (hit == null) continue;
+            release(mc);
+            digging = pos;
+            mine(mc, pos, hit);
+            return;
+        }
+        digging = null;
+        BlockPos to = step;
+        if (blocked) {
+            // fora do centro a parede tampa a visao: centraliza antes de desistir
+            if (centered(mc, cur)) { fail(mc); return; }
+            to = cur;
+        }
+        double x = to.getX() + 0.5 - player.getX(), z = to.getZ() + 0.5 - player.getZ();
+        if (!blocked && centered(mc, step) && player.isOnGround() && cur.getY() == step.getY()) {
+            release(mc);
+            step = null;
+            return;
+        }
+        Modules.ALL.stream().filter(m -> m.name.equals("AutoWalk")).forEach(m -> m.setEnabled(false));
+        player.setSprinting(false);
+        player.setYaw((float) Math.toDegrees(Math.atan2(z, x)) - 90);
+        mc.options.forwardKey.setPressed(!centered(mc, to));
+        mc.options.jumpKey.setPressed(to.getY() > cur.getY());
+        walking = true;
+    }
+
+    private boolean centered(MinecraftClient mc, BlockPos pos) {
+        return Math.abs(pos.getX() + 0.5 - mc.player.getX()) < 0.25 && Math.abs(pos.getZ() + 0.5 - mc.player.getZ()) < 0.25;
+    }
+
+    // caminho perigoso ou travado: ignora esse minerio
+    private void fail(MinecraftClient mc) {
+        if (lastOre != null) lastOre = null;
+        else if (ore != null) {
+            skip.add(ore);
+            ore = null;
+        }
+        step = null;
+        pause(mc);
+    }
+
+    private BlockPos nearestOre(MinecraftClient mc) {
+        BlockPos from = mc.player.getBlockPos(), best = null;
+        for (int cx = -2; cx <= 2; cx++)
+            for (int cz = -2; cz <= 2; cz++) {
+                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk((from.getX() >> 4) + cx, (from.getZ() >> 4) + cz);
+                if (chunk == null) continue;
+                ChunkSection[] sections = chunk.getSectionArray();
+                for (int i = 0; i < sections.length; i++) {
+                    ChunkSection section = sections[i];
+                    if (section.isEmpty() || !section.hasAny(s -> list.contains(Registries.BLOCK.getId(s.getBlock()).toString()))) continue;
+                    for (int x = 0; x < 16; x++)
+                        for (int y = 0; y < 16; y++)
+                            for (int z = 0; z < 16; z++) {
+                                BlockPos pos = new BlockPos(chunk.getPos().getStartX() + x,
+                                    chunk.getBottomY() + i * 16 + y, chunk.getPos().getStartZ() + z);
+                                double distance = pos.getSquaredDistance(from);
+                                if (distance > 32 * 32 || best != null && distance >= best.getSquaredDistance(from)) continue;
+                                if (!skip.contains(pos) && isOre(mc, pos)) best = pos;
+                            }
+                }
+            }
+        return best;
+    }
+
+    private boolean solid(MinecraftClient mc, BlockPos pos) {
+        return !mc.world.getBlockState(pos).getCollisionShape(mc.world, pos).isEmpty();
+    }
+
+    // quebravel e sem agua ou lava encostada
+    private boolean diggable(MinecraftClient mc, BlockPos pos) {
+        BlockState state = mc.world.getBlockState(pos);
+        if (state.isAir() || !state.getFluidState().isEmpty() || state.getHardness(mc.world, pos) < 0) return false;
+        for (Direction side : Direction.values()) {
+            if (!mc.world.getFluidState(pos.offset(side)).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private boolean isOre(MinecraftClient mc, BlockPos pos) {
+        return list.contains(Registries.BLOCK.getId(mc.world.getBlockState(pos).getBlock()).toString()) && diggable(mc, pos);
+    }
+
+    private void release(MinecraftClient mc) {
+        if (!walking) return;
+        walking = false;
+        mc.options.forwardKey.setPressed(false);
+        mc.options.jumpKey.setPressed(false);
+    }
+
     // pausa sem perder o plano, para retomar depois
     void pause(MinecraftClient mc) {
-        if (target != null && mc.interactionManager != null) mc.interactionManager.cancelBlockBreaking();
+        if (target() != null && mc.interactionManager != null) mc.interactionManager.cancelBlockBreaking();
         target = null;
+        digging = null;
+        step = null;
+        release(mc);
+    }
+
+    private void reset(MinecraftClient mc) {
+        pause(mc);
+        plan.clear();
+        skip.clear();
+        ore = null;
+        lastOre = null;
     }
 
     @Override public void onDisable(MinecraftClient mc) {
-        pause(mc);
-        plan.clear();
+        reset(mc);
     }
 
     @Override void onSettingChanged() {
         plan.clear();
+        skip.clear();
+        ore = null;
     }
 
     // plano fixo a partir de onde o jogador esta e para onde olha; nunca cava abaixo dos pes
@@ -104,13 +291,10 @@ public class AutoMiner extends Module {
     }
 
     private boolean wanted(MinecraftClient mc, BlockPos pos) {
-        BlockState state = mc.world.getBlockState(pos);
-        if (state.isAir() || !state.getFluidState().isEmpty() || state.getHardness(mc.world, pos) < 0) return false;
-        // nao abre bloco encostado em lava
-        for (Direction side : Direction.values()) {
-            if (mc.world.getFluidState(pos.offset(side)).isIn(FluidTags.LAVA)) return false;
-        }
-        return val(0) != 0 ? plan.contains(pos) : list.contains(Registries.BLOCK.getId(state.getBlock()).toString());
+        if (!diggable(mc, pos)) return false;
+        if (val(0) != 0) return plan.contains(pos);
+        // nao quebra o bloco embaixo dos pes
+        return !pos.equals(mc.player.getBlockPos().down()) && isOre(mc, pos);
     }
 
     private double range(MinecraftClient mc) {
