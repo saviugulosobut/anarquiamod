@@ -60,6 +60,11 @@ public final class Modules {
         },
         PLAYER_ESP,
         NO_WEATHER,
-        NO_PARTICLES
+        NO_PARTICLES,
+        Perf.ENTITY_CULL,
+        Perf.BLOCK_CULL,
+        Perf.HIDE_ITEMS,
+        Perf.LIMIT,
+        Perf.DYNAMIC
     );
 }

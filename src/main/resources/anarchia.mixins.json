@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.anarchia.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["MinecraftClientMixin", "WorldRendererMixin", "ParticleManagerMixin"],
+  "client": ["MinecraftClientMixin", "WorldRendererMixin", "ParticleManagerMixin", "EntityRenderDispatcherMixin", "BlockEntityRenderDispatcherMixin"],
   "injectors": { "defaultRequire": 1 }
 }

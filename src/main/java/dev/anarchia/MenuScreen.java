@@ -28,7 +28,7 @@ public class MenuScreen extends Screen {
     private String search = "", block = "";
     private boolean typingBlock, draggingScale;
     private float pendingScale = Theme.scale;
-    private int dropdown, scroll, maxScroll;
+    private int dropdown, scroll, maxScroll, viewTop = 32;
     private float s = 1, ox, oy;
 
     public MenuScreen() {
@@ -83,28 +83,52 @@ public class MenuScreen extends Screen {
         Theme.drawNotes(ctx);
     }
 
+    // botoes de perfil no topo da pagina Performance
+    private void profiles(DrawContext ctx, int mx, int my) {
+        var c = Theme.colors();
+        for (int i = 0; i <= Perf.PROFILES.size(); i++) {
+            int x = 104 + i * 62;
+            var profile = i < Perf.PROFILES.size() ? Perf.PROFILES.get(i) : null;
+            ctx.fill(x, 32, x + 60, 52, inside(mx, my, x, 32, 60, 20) ? c.hover() : c.card());
+            ctx.fill(x, 51, x + 60, 52, Theme.accentColor());
+            text(ctx, profile == null ? "Restaurar" : profile.name(), x + 6, 38, c.text());
+            hit(x, 32, 60, 20, profile == null ? Perf::restore : () -> Perf.apply(profile));
+        }
+    }
+
     private void modules(DrawContext ctx, int mx, int my, float delta) {
         var c = Theme.colors();
         String query = search.toLowerCase(Locale.ROOT);
-        boolean editor = query.isEmpty() && selected < SETTINGS && CATEGORIES[selected] == Module.Category.AUTOMATION;
-        ctx.enableScissor((int) (ox + 100 * s), (int) (oy + 32 * s), (int) (ox + 416 * s), (int) (oy + 252 * s));
+        Module.Category category = query.isEmpty() && selected < SETTINGS ? CATEGORIES[selected] : null;
+        boolean editor = category == Module.Category.AUTOMATION;
+        viewTop = 32;
+        if (category == Module.Category.PERFORMANCE) {
+            profiles(ctx, mx, my);
+            viewTop = 56;
+        }
+        ctx.enableScissor((int) (ox + 100 * s), (int) (oy + viewTop * s), (int) (ox + 416 * s), (int) (oy + 252 * s));
         int n = 0;
         for (Module m : Modules.ALL) {
-            if (query.isEmpty() ? m.category != CATEGORIES[selected] : !m.name.toLowerCase(Locale.ROOT).contains(query)) continue;
-            int x = 104 + (n % 2) * 158, y = 32 + (n / 2) * 42 - scroll;
+            if (query.isEmpty() ? m.category != category : !m.name.toLowerCase(Locale.ROOT).contains(query)) continue;
+            int x = 104 + (n % 2) * 158, y = viewTop + (n / 2) * 38 - scroll;
             n++;
-            boolean hover = inside(mx, my, x, y, 150, 34) && my >= 32 && my < 252;
+            boolean hover = inside(mx, my, x, y, 150, 34) && my >= viewTop && my < 252;
             ctx.fill(x, y, x + 150, y + 34, hover ? c.hover() : c.card());
             text(ctx, m.name, x + 8, y + 7, c.text());
-            text(ctx, pretty(m.category), x + 8, y + 20, c.muted());
+            text(ctx, m.optName == null ? pretty(m.category) : m.optName + " " + m.value, x + 8, y + 21, c.muted());
             float goal = m.enabled ? 1 : 0;
             float knob = knobs.getOrDefault(m, goal);
             knob = Theme.animations ? knob + (goal - knob) * Math.min(1f, delta * 0.5f) : goal;
             knobs.put(m, knob);
-            toggle(ctx, x + 118, y + 11, knob, m.enabled);
+            toggle(ctx, x + 118, y + 5, knob, m.enabled);
             viewHit(x, y, 150, 34, m::toggle);
+            if (m.optName != null) {
+                // registrados depois do card, entao tem prioridade no clique
+                small(ctx, x + 92, y + 19, "-", () -> m.change(-1));
+                small(ctx, x + 120, y + 19, "+", () -> m.change(1));
+            }
         }
-        int end = 32 + ((n + 1) / 2) * 42 - scroll;
+        int end = viewTop + ((n + 1) / 2) * 38 - scroll;
         if (n == 0) {
             text(ctx, query.isEmpty() ? "Nenhum modulo nesta categoria ainda" : "Nada encontrado", 108, 40, c.muted());
             end = 56 - scroll;
@@ -136,6 +160,12 @@ public class MenuScreen extends Screen {
         ctx.disableScissor();
         maxScroll = Math.max(0, end + scroll - 252);
         scroll = Math.min(scroll, maxScroll);
+    }
+
+    private void small(DrawContext ctx, int x, int y, String label, Runnable action) {
+        ctx.fill(x, y, x + 22, y + 13, Theme.colors().sidebar());
+        text(ctx, label, x + 8, y + 3, Theme.colors().text());
+        viewHit(x, y, 22, 13, action);
     }
 
     private void settings(DrawContext ctx, int mx, int my) {
@@ -206,7 +236,7 @@ public class MenuScreen extends Screen {
 
     // area clicavel cortada pela janela de rolagem
     private void viewHit(int x, int y, int w, int h, Runnable action) {
-        int top = Math.max(y, 32), bottom = Math.min(y + h, 252);
+        int top = Math.max(y, viewTop), bottom = Math.min(y + h, 252);
         if (bottom > top) hit(x, top, w, bottom - top, action);
     }
 
