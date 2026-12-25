@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(SpriteAtlasTexture.class)
 public class SpriteAtlasMixin {
-    @Inject(method = "tickAnimatedSprites", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "tickAnimatedSprites", at = @At("HEAD"), cancellable = true, require = 0)
     private void anarchia$noAnimations(CallbackInfo ci) {
         if (Modules.NO_ANIMATIONS.enabled) ci.cancel();
     }
