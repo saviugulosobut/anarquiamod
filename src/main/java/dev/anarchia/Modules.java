@@ -17,6 +17,8 @@ public final class Modules {
     public static final ParticleFilter PARTICLE_FILTER = new ParticleFilter();
     public static final Module NO_CLOUDS = new Module("SemNuvens", Module.Category.PERFORMANCE) {};
     public static final Module NO_ANIMATIONS = new Module("SemAnimacoes", Module.Category.PERFORMANCE) {};
+    public static final Module CROSSHAIR = new Hud.Crosshair();
+    public static final Module CHAT_TIME = new Module("ChatHorario", Module.Category.MISC) {};
 
     public static final List<Module> ALL = List.of(
         TOTEM,
@@ -74,6 +76,15 @@ public final class Modules {
         new Esp.BlockEsp(),
         new Esp.Nametags(),
         new Waypoints(),
+        CROSSHAIR,
+        new Hud.EditHud(),
+        new Hud.ArmorHud(),
+        new Hud.ItemHud(),
+        new Hud.PotionHud(),
+        new Hud.Keystrokes(),
+        new Hud.ServerInfo(),
+        new Hud.Deaths(),
+        CHAT_TIME,
         new Monitor(),
         new AnarchyMode(),
         NO_WEATHER,
@@ -110,6 +121,7 @@ public final class Modules {
             Map.entry("NoWeather", "Nao desenha chuva nem neve."),
             Map.entry("SemNuvens", "Nao desenha nuvens."),
             Map.entry("SemAnimacoes", "Congela texturas animadas (agua, lava, fogo)."),
+            Map.entry("ChatHorario", "Mostra o horario em cada mensagem do chat."),
             Map.entry("NoParticles", "Bloqueia particulas novas."),
             Map.entry("CullEntidades", "Nao desenha entidades alem da distancia (jogadores sempre aparecem)."),
             Map.entry("CullBlocos", "Nao desenha baus, placas etc. alem da distancia."),
