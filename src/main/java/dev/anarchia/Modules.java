@@ -10,6 +10,7 @@ public final class Modules {
     public static final AutoTotem TOTEM = new AutoTotem();
     public static final AutoMiner MINER = new AutoMiner();
     public static final BaseFinder FINDER = new BaseFinder();
+    public static final HitSound HIT_SOUND = new HitSound();
     public static final Module PLAYER_ESP = new Module("PlayerESP", Module.Category.RENDER) {};
     public static final Module NO_WEATHER = new Module("NoWeather", Module.Category.PERFORMANCE) {};
     public static final Module NO_PARTICLES = new Module("NoParticles", Module.Category.PERFORMANCE) {};
@@ -28,6 +29,7 @@ public final class Modules {
         new AutoPlay(),
         new Combat.ArmorAlert(),
         new Combat.CombatHud(),
+        HIT_SOUND,
         new Module("Sprint", Module.Category.MOVEMENT) {
             @Override public void tick(MinecraftClient mc) {
                 var p = mc.player;
@@ -106,7 +108,8 @@ public final class Modules {
             Map.entry("AutoArmor", "Veste a melhor armadura do inventario."),
             Map.entry("AutoWeapon", "Ao segurar ataque em um ser vivo, seleciona a melhor arma da hotbar."),
             Map.entry("CrystalAssist", "Quebra o cristal que esta na sua mira. Nao mira sozinho."),
-            Map.entry("AutoPlay", "PvP com cristal automatico. Ataca qualquer jogador fora de Amigos."),
+            Map.entry("AutoPlay", "PvP automatico. Mire em um jogador e aperte a tecla de marcar (R)."),
+            Map.entry("HitSound", "Toca seu som ao causar dano. Arquivos em config/anarchia-sons."),
             Map.entry("AvisoArmadura", "Avisa quando uma peca esta com pouca durabilidade."),
             Map.entry("CombatHUD", "Contadores, durabilidade da armadura e vida do alvo na mira."),
             Map.entry("Sprint", "Corre automaticamente ao andar para frente."),

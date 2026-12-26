@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.anarchia.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["MinecraftClientMixin", "WorldRendererMixin", "ParticleManagerMixin", "EntityRenderDispatcherMixin", "BlockEntityRenderDispatcherMixin", "PlayerEntityMixin", "ClientAccessor", "InteractionAccessor", "SpriteAtlasMixin", "NetworkHandlerMixin", "MouseMixin", "InGameHudMixin", "ChatHudMixin"],
+  "client": ["MinecraftClientMixin", "WorldRendererMixin", "ParticleManagerMixin", "EntityRenderDispatcherMixin", "BlockEntityRenderDispatcherMixin", "PlayerEntityMixin", "ClientAccessor", "InteractionAccessor", "SpriteAtlasMixin", "NetworkHandlerMixin", "MouseMixin", "InGameHudMixin", "ChatHudMixin", "SoundSystemMixin"],
   "injectors": { "defaultRequire": 1 }
 }
