@@ -23,6 +23,7 @@ public class AutoPlay extends Module {
     final AutonomousPvPEngine engine = new AutonomousPvPEngine();
     private final HotbarManager hotbar = new HotbarManager();
     private final List<Module> turnedOn = new ArrayList<>();
+    private final List<Module> turnedOff = new ArrayList<>();
     private boolean started;
     private int hintWait;
 
@@ -127,7 +128,11 @@ public class AutoPlay extends Module {
         Modules.TOTEM.always = true;
         Modules.MINER.setEnabled(false);
         for (Module m : Modules.ALL) {
-            if (m.name.equals("AutoWalk")) m.setEnabled(false);
+            // CrystalAssist quebraria cristal sem olhar seu dano; AntiAFK gira a camera
+            if ((m.name.equals("AutoWalk") || m.name.equals("CrystalAssist") || m.name.equals("AntiAFK")) && m.enabled) {
+                m.setEnabled(false);
+                turnedOff.add(m);
+            }
             if ((m == Modules.TOTEM || m.name.equals("AutoEat")) && !m.enabled) {
                 m.setEnabled(true);
                 turnedOn.add(m);
@@ -166,6 +171,8 @@ public class AutoPlay extends Module {
         Modules.TOTEM.always = false;
         turnedOn.forEach(m -> m.setEnabled(false));
         turnedOn.clear();
+        turnedOff.forEach(m -> m.setEnabled(true));
+        turnedOff.clear();
         started = false;
     }
 }

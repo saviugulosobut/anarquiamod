@@ -1,5 +1,6 @@
 package dev.anarchia.pvp;
 
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.Hand;
@@ -47,7 +48,9 @@ final class Actions {
                 || !mc.world.getOtherEntities(null, new Box(pos)).isEmpty()) return false;
         for (Direction side : Direction.values()) {
             BlockPos support = pos.offset(side);
-            if (mc.world.getBlockState(support).isReplaceable() || !inBlockReach(mc, support)) continue;
+            var state = mc.world.getBlockState(support);
+            if (state.isReplaceable() || state.hasBlockEntity() || state.isOf(Blocks.RESPAWN_ANCHOR)
+                    || !inBlockReach(mc, support)) continue;
             use(mc, slot, support, side.getOpposite());
             return true;
         }

@@ -55,7 +55,7 @@ public final class AutonomousPvPEngine {
 
         // acao primeiro (mexe na mira), movimento depois (usa a mira final)
         if (wait > 0) wait--;
-        if (enemy != null && wait == 0 && act(mc, enemy, s, health)) wait = s.delay();
+        if (enemy != null && wait == 0) wait = act(mc, enemy, s, health) ? s.delay() : 2;
 
         switch (state) {
             case RETREATING -> {
