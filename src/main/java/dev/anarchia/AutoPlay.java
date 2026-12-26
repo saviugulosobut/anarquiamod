@@ -1,5 +1,9 @@
 package dev.anarchia;
 
+import dev.anarchia.pvp.AutonomousPvPEngine;
+import dev.anarchia.pvp.CombatState;
+import dev.anarchia.pvp.TargetManager;
+import dev.anarchia.pvp.TargetSelector;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.decoration.EndCrystalEntity;
@@ -16,18 +20,17 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.explosion.Explosion;
-import java.util.Arrays;
-import java.util.UUID;
 
 /** PvP automatico (cristal ou espada) contra o jogador marcado, ou o mais proximo no modo Automatico. */
 public class AutoPlay extends Module {
     private static final double REACH = 4.5;
+    private final AutonomousPvPEngine engine = new AutonomousPvPEngine();
     private int wait, stuck, strafe, statusWait;
     private boolean moving, strafeLeft;
-    private PlayerEntity target;
-    private UUID marked;
+    // estado dos outros modulos antes do AutoPlay, para devolver ao desligar
+    private boolean forced, totemBefore, eatBefore;
     private Vec3d last = Vec3d.ZERO;
-    private String state = "";
+    private String note = "";
 
     AutoPlay() {
         super("AutoPlay", Category.COMBAT);
@@ -45,6 +48,7 @@ public class AutoPlay extends Module {
     void mark(MinecraftClient mc) {
         if (mc.currentScreen != null) return;
         PlayerEntity seen = lookedAt(mc);
+        var marked = engine.targets().marked();
         if (seen == null || seen.getUuid().equals(marked)) {
             if (marked == null) say(mc, "Olhe para um jogador");
             else {
@@ -53,12 +57,11 @@ public class AutoPlay extends Module {
             }
             return;
         }
-        if (friend(seen)) {
+        if (TargetSelector.isFriend(seen.getGameProfile().getName(), text)) {
             say(mc, "Esse jogador esta nos Amigos");
             return;
         }
-        marked = seen.getUuid();
-        target = seen;
+        engine.targets().mark(seen.getUuid());
         setEnabled(true);
         say(mc, "Inimigo: " + seen.getGameProfile().getName());
     }
@@ -95,7 +98,8 @@ public class AutoPlay extends Module {
             release(mc);
             return;
         }
-        if (marked == null && val(6) == 0) {
+        boolean automatic = val(6) == 1;
+        if (engine.targets().marked() == null && !automatic) {
             release(mc);
             if (++statusWait >= 40) {
                 statusWait = 0;
@@ -103,49 +107,44 @@ public class AutoPlay extends Module {
             }
             return;
         }
-        // totem sempre na mao e gapple com vida baixa; outros modulos de andar atrapalham
-        Modules.TOTEM.setEnabled(true);
-        Modules.TOTEM.always = true;
-        Modules.MINER.setEnabled(false);
-        for (Module m : Modules.ALL) {
-            if (m.name.equals("AutoWalk")) m.setEnabled(false);
-            if (m.name.equals("AutoEat")) m.setEnabled(true);
-        }
+        borrowModules();
 
-        if (marked != null) {
-            PlayerEntity enemy = mc.world.getPlayerByUuid(marked);
-            if (enemy != null && !enemy.isAlive()) {
-                setEnabled(false);
-                say(mc, "Inimigo morto");
-                return;
-            }
-            target = enemy;
-        } else {
-            target = enemy(mc);
+        boolean swordMode = val(3) == 1;
+        var frame = engine.update(mc, new AutonomousPvPEngine.Settings(
+            automatic, val(0), val(4), text, swordMode, val(5)), Extras.eating || player.isUsingItem());
+        if (frame.state() == CombatState.FINISHED) {
+            setEnabled(false);
+            say(mc, "Inimigo morto");
+            return;
         }
+        PlayerEntity target = frame.target();
         if (target == null) {
             release(mc);
+            if (++statusWait >= 40) {
+                statusWait = 0;
+                say(mc, "AutoPlay: " + (frame.status() == TargetManager.Status.OFFLINE ? "inimigo saiu do servidor"
+                    : frame.status() == TargetManager.Status.OUT_OF_VIEW ? "inimigo fora de vista" : "procurando alvo"));
+            }
             return;
         }
         // so interrompe a caminhada ate a base quando ha alvo
         Modules.FINDER.stopWalking(mc);
-        float health = player.getHealth() + player.getAbsorptionAmount();
-        boolean retreat = health < val(5);
-        move(mc, target, retreat);
+        boolean retreat = frame.state() == CombatState.RETREATING;
+        move(mc, target, frame.chase(), retreat);
         if (++statusWait >= 10) {
             statusWait = 0;
-            say(mc, String.format("Alvo %s | vida %.0f | %.1fm | %s",
+            say(mc, String.format("Alvo %s | vida %.0f | %.1fm | %s%s",
                 target.getGameProfile().getName(), target.getHealth() + target.getAbsorptionAmount(),
-                player.distanceTo(target), state));
+                player.distanceTo(target), frame.state().label, note.isEmpty() ? "" : " (" + note + ")"));
         }
         // comendo (AutoEat): trocar de slot cancelaria a maca
         if (++wait < val(1) || player.isUsingItem() || Extras.eating || retreat) return;
         wait = 0;
-        if (val(3) == 0) {
-            boolean safe = health >= val(2);
-            if (safe && (breakCrystal(mc, target) || placeCrystal(mc, target) || placeObsidian(mc, target))) return;
-        } else {
+        if (swordMode) {
             selectSword(mc);
+        } else if (frame.state() == CombatState.CRYSTAL_COMBAT
+                && player.getHealth() + player.getAbsorptionAmount() >= val(2)) {
+            if (breakCrystal(mc, target) || placeCrystal(mc, target) || placeObsidian(mc, target)) return;
         }
         if (player.distanceTo(target) <= 3 && player.getAttackCooldownProgress(0) >= 1) {
             look(mc, target.getEyePos());
@@ -154,67 +153,45 @@ public class AutoPlay extends Module {
         }
     }
 
-    private boolean friend(PlayerEntity other) {
-        var friends = Arrays.asList(text.toLowerCase().split("[, ]+"));
-        return friends.contains(other.getGameProfile().getName().toLowerCase());
-    }
-
-    private boolean valid(MinecraftClient mc, PlayerEntity other) {
-        if (other == mc.player || !other.isAlive() || other.isRemoved() || other.isCreative() || other.isSpectator()) return false;
-        return !friend(other) && mc.player.distanceTo(other) <= val(0);
-    }
-
-    // menor = mais prioritario
-    private double priority(MinecraftClient mc, PlayerEntity other) {
-        double distance = mc.player.distanceTo(other);
-        if (val(4) == 1) return (other.getHealth() + other.getAbsorptionAmount()) * 2 + distance * 0.1;
-        if (val(4) == 2) {
-            var held = other.getMainHandStack();
-            boolean armed = held.getItem() instanceof SwordItem || held.isOf(Items.END_CRYSTAL)
-                || held.isOf(Items.RESPAWN_ANCHOR) || held.isOf(Items.MACE);
-            boolean looking = other.getRotationVec(1).dotProduct(
-                mc.player.getEyePos().subtract(other.getEyePos()).normalize()) > 0.8;
-            return distance - (armed ? 8 : 0) - (looking ? 6 : 0);
+    // totem sempre na mao e gapple com vida baixa; outros modulos de andar atrapalham
+    private void borrowModules() {
+        if (!forced) {
+            forced = true;
+            totemBefore = Modules.TOTEM.enabled;
+            for (Module m : Modules.ALL) if (m.name.equals("AutoEat")) eatBefore = m.enabled;
         }
-        return distance;
-    }
-
-    // mantem o alvo atual, a menos que outro seja claramente melhor
-    private PlayerEntity enemy(MinecraftClient mc) {
-        PlayerEntity best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (PlayerEntity other : mc.world.getPlayers()) {
-            if (!valid(mc, other)) continue;
-            double score = priority(mc, other);
-            if (score < bestScore) {
-                best = other;
-                bestScore = score;
-            }
+        Modules.TOTEM.setEnabled(true);
+        Modules.TOTEM.always = true;
+        Modules.MINER.setEnabled(false);
+        for (Module m : Modules.ALL) {
+            if (m.name.equals("AutoWalk")) m.setEnabled(false);
+            if (m.name.equals("AutoEat")) m.setEnabled(true);
         }
-        if (target != null && target.getWorld() == mc.world && valid(mc, target)
-                && priority(mc, target) <= bestScore + 4) return target;
-        return best;
     }
 
-    private void move(MinecraftClient mc, PlayerEntity enemy, boolean retreat) {
+    private void move(MinecraftClient mc, PlayerEntity enemy, Vec3d chase, boolean retreat) {
         var player = mc.player;
-        double dx = enemy.getX() - player.getX(), dz = enemy.getZ() - player.getZ();
-        double flat = Math.max(0.01, Math.hypot(dx, dz));
-        dx /= flat;
-        dz /= flat;
+        // foge da posicao real, persegue a posicao prevista
+        Vec3d goal = retreat ? enemy.getPos() : chase;
+        double dx = goal.x - player.getX(), dz = goal.z - player.getZ();
+        double length = Math.max(0.01, Math.hypot(dx, dz));
+        dx /= length;
+        dz /= length;
         if (retreat) {
             dx = -dx;
             dz = -dz;
             look(mc, player.getEyePos().add(dx, 0, dz));
         } else {
-            look(mc, enemy.getEyePos());
+            double flat = Math.hypot(enemy.getX() - player.getX(), enemy.getZ() - player.getZ());
+            // longe: olha para onde anda; perto: olha para o inimigo
+            look(mc, flat > 6 ? new Vec3d(goal.x, enemy.getEyeY(), goal.z) : enemy.getEyePos());
         }
-        boolean wantsMove = retreat || flat > 2.8;
-        state = retreat ? "recuando" : wantsMove ? "aproximando" : "em combate";
+        boolean wantsMove = retreat || Math.hypot(enemy.getX() - player.getX(), enemy.getZ() - player.getZ()) > 2.8;
+        note = "";
         boolean go = wantsMove && safeGround(mc, BlockPos.ofFloored(
             player.getX() + dx, player.getY() + 0.5, player.getZ() + dz));
         if (!go) {
-            if (wantsMove) state = "caminho perigoso";
+            if (wantsMove) note = "caminho perigoso";
             release(mc);
             return;
         }
@@ -233,7 +210,7 @@ public class AutoPlay extends Module {
             // direita do jogador em relacao a direcao do movimento
             double sx = strafeLeft ? dz : -dz, sz = strafeLeft ? -dx : dx;
             side = safeGround(mc, BlockPos.ofFloored(player.getX() + sx, player.getY() + 0.5, player.getZ() + sz));
-            state = "desviando";
+            note = "desviando";
         }
         mc.options.forwardKey.setPressed(true);
         mc.options.leftKey.setPressed(side && strafeLeft);
@@ -368,8 +345,11 @@ public class AutoPlay extends Module {
 
     @Override public void onDisable(MinecraftClient mc) {
         release(mc);
-        target = null;
-        marked = null;
+        engine.reset();
         Modules.TOTEM.always = false;
+        if (!forced) return;
+        forced = false;
+        Modules.TOTEM.setEnabled(totemBefore);
+        for (Module m : Modules.ALL) if (m.name.equals("AutoEat")) m.setEnabled(eatBefore);
     }
 }
