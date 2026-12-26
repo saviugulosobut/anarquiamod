@@ -17,13 +17,15 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.explosion.Explosion;
 import java.util.Arrays;
+import java.util.UUID;
 
-/** PvP automatico (cristal ou espada). Liga e desliga pelo menu ou pela tecla escolhida. */
+/** PvP automatico (cristal ou espada) contra o jogador marcado, ou o mais proximo no modo Automatico. */
 public class AutoPlay extends Module {
     private static final double REACH = 4.5;
     private int wait, stuck, strafe, statusWait;
     private boolean moving, strafeLeft;
     private PlayerEntity target;
+    private UUID marked;
     private Vec3d last = Vec3d.ZERO;
     private String state = "";
 
@@ -35,39 +37,109 @@ public class AutoPlay extends Module {
         choice("Modo", 0, "Cristal", "Espada");
         choice("Prioridade", 0, "Distancia", "Vida", "Ameaca");
         option("Recuar", 10, 0, 20, 2);
+        choice("Alvo", 0, "Marcado", "Automatico");
         textName = "Amigos";
+    }
+
+    // tecla de marcar: quem esta na mira vira inimigo; de novo nele (ou em ninguem) para
+    void mark(MinecraftClient mc) {
+        if (mc.currentScreen != null) return;
+        PlayerEntity seen = lookedAt(mc);
+        if (seen == null || seen.getUuid().equals(marked)) {
+            if (marked == null) say(mc, "Olhe para um jogador");
+            else {
+                setEnabled(false);
+                say(mc, "AutoPlay parado");
+            }
+            return;
+        }
+        if (friend(seen)) {
+            say(mc, "Esse jogador esta nos Amigos");
+            return;
+        }
+        marked = seen.getUuid();
+        target = seen;
+        setEnabled(true);
+        say(mc, "Inimigo: " + seen.getGameProfile().getName());
+    }
+
+    private PlayerEntity lookedAt(MinecraftClient mc) {
+        Vec3d start = mc.player.getEyePos();
+        Vec3d end = start.add(mc.player.getRotationVec(1).multiply(64));
+        PlayerEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (PlayerEntity other : mc.world.getPlayers()) {
+            if (other == mc.player || !other.isAlive() || other.isCreative() || other.isSpectator()
+                    || !mc.player.canSee(other)) continue;
+            // folga de meio bloco para facilitar no toque
+            var hit = other.getBoundingBox().expand(0.5).raycast(start, end);
+            if (hit.isPresent() && start.squaredDistanceTo(hit.get()) < bestDistance) {
+                best = other;
+                bestDistance = start.squaredDistanceTo(hit.get());
+            }
+        }
+        return best;
+    }
+
+    private void say(MinecraftClient mc, String message) {
+        mc.player.sendMessage(Text.literal(message), true);
     }
 
     @Override public void tick(MinecraftClient mc) {
         var player = mc.player;
-        if (mc.currentScreen != null || player.isDead()) {
+        if (player.isDead()) {
+            setEnabled(false);
+            return;
+        }
+        if (mc.currentScreen != null) {
             release(mc);
             return;
         }
-        // totem sempre na mao; outros modulos de andar atrapalham
+        if (marked == null && val(6) == 0) {
+            release(mc);
+            if (++statusWait >= 40) {
+                statusWait = 0;
+                say(mc, "AutoPlay: olhe para um jogador e aperte a tecla de marcar");
+            }
+            return;
+        }
+        // totem sempre na mao e gapple com vida baixa; outros modulos de andar atrapalham
         Modules.TOTEM.setEnabled(true);
-        Modules.TOTEM.set(Modules.TOTEM.settings.get(0), 36);
+        Modules.TOTEM.always = true;
         Modules.MINER.setEnabled(false);
-        Modules.FINDER.stopWalking(mc);
         for (Module m : Modules.ALL) {
             if (m.name.equals("AutoWalk")) m.setEnabled(false);
+            if (m.name.equals("AutoEat")) m.setEnabled(true);
         }
 
-        target = enemy(mc);
+        if (marked != null) {
+            PlayerEntity enemy = mc.world.getPlayerByUuid(marked);
+            if (enemy != null && !enemy.isAlive()) {
+                setEnabled(false);
+                say(mc, "Inimigo morto");
+                return;
+            }
+            target = enemy;
+        } else {
+            target = enemy(mc);
+        }
         if (target == null) {
             release(mc);
             return;
         }
+        // so interrompe a caminhada ate a base quando ha alvo
+        Modules.FINDER.stopWalking(mc);
         float health = player.getHealth() + player.getAbsorptionAmount();
         boolean retreat = health < val(5);
         move(mc, target, retreat);
         if (++statusWait >= 10) {
             statusWait = 0;
-            player.sendMessage(Text.literal(String.format("Alvo %s | vida %.0f | %.1fm | %s",
+            say(mc, String.format("Alvo %s | vida %.0f | %.1fm | %s",
                 target.getGameProfile().getName(), target.getHealth() + target.getAbsorptionAmount(),
-                player.distanceTo(target), state)), true);
+                player.distanceTo(target), state));
         }
-        if (++wait < val(1) || player.isUsingItem() || retreat) return;
+        // comendo (AutoEat): trocar de slot cancelaria a maca
+        if (++wait < val(1) || player.isUsingItem() || Extras.eating || retreat) return;
         wait = 0;
         if (val(3) == 0) {
             boolean safe = health >= val(2);
@@ -82,10 +154,14 @@ public class AutoPlay extends Module {
         }
     }
 
+    private boolean friend(PlayerEntity other) {
+        var friends = Arrays.asList(text.toLowerCase().split("[, ]+"));
+        return friends.contains(other.getGameProfile().getName().toLowerCase());
+    }
+
     private boolean valid(MinecraftClient mc, PlayerEntity other) {
         if (other == mc.player || !other.isAlive() || other.isRemoved() || other.isCreative() || other.isSpectator()) return false;
-        var friends = Arrays.asList(text.toLowerCase().split("[, ]+"));
-        return !friends.contains(other.getGameProfile().getName().toLowerCase()) && mc.player.distanceTo(other) <= val(0);
+        return !friend(other) && mc.player.distanceTo(other) <= val(0);
     }
 
     // menor = mais prioritario
@@ -293,5 +369,7 @@ public class AutoPlay extends Module {
     @Override public void onDisable(MinecraftClient mc) {
         release(mc);
         target = null;
+        marked = null;
+        Modules.TOTEM.always = false;
     }
 }
