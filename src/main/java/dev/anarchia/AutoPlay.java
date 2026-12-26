@@ -6,7 +6,9 @@ import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.item.SwordItem;
 import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -16,17 +18,23 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.explosion.Explosion;
 import java.util.Arrays;
 
-/** PvP com cristal automatico. Liga e desliga pelo menu ou pela tecla escolhida. */
+/** PvP automatico (cristal ou espada). Liga e desliga pelo menu ou pela tecla escolhida. */
 public class AutoPlay extends Module {
     private static final double REACH = 4.5;
-    private int wait;
-    private boolean moving;
+    private int wait, stuck, strafe, statusWait;
+    private boolean moving, strafeLeft;
+    private PlayerEntity target;
+    private Vec3d last = Vec3d.ZERO;
+    private String state = "";
 
     AutoPlay() {
         super("AutoPlay", Category.COMBAT);
         option("Busca", 24, 8, 64, 8);
         option("Delay", 3, 1, 10, 1);
         option("MinVida", 8, 2, 20, 2);
+        choice("Modo", 0, "Cristal", "Espada");
+        choice("Prioridade", 0, "Distancia", "Vida", "Ameaca");
+        option("Recuar", 10, 0, 20, 2);
         textName = "Amigos";
     }
 
@@ -45,48 +53,115 @@ public class AutoPlay extends Module {
             if (m.name.equals("AutoWalk")) m.setEnabled(false);
         }
 
-        PlayerEntity enemy = enemy(mc);
-        if (enemy == null) {
+        target = enemy(mc);
+        if (target == null) {
             release(mc);
             return;
         }
-        chase(mc, enemy);
-        if (++wait < val(1) || player.isUsingItem()) return;
+        float health = player.getHealth() + player.getAbsorptionAmount();
+        boolean retreat = health < val(5);
+        move(mc, target, retreat);
+        if (++statusWait >= 10) {
+            statusWait = 0;
+            player.sendMessage(Text.literal(String.format("Alvo %s | vida %.0f | %.1fm | %s",
+                target.getGameProfile().getName(), target.getHealth() + target.getAbsorptionAmount(),
+                player.distanceTo(target), state)), true);
+        }
+        if (++wait < val(1) || player.isUsingItem() || retreat) return;
         wait = 0;
-        boolean safe = player.getHealth() + player.getAbsorptionAmount() >= val(2);
-        if (safe && (breakCrystal(mc, enemy) || placeCrystal(mc, enemy) || placeObsidian(mc, enemy))) return;
-        // sem jogada de cristal: bate com o que estiver na mao
-        if (player.distanceTo(enemy) <= 3 && player.getAttackCooldownProgress(0) >= 1) {
-            look(mc, enemy.getEyePos());
-            mc.interactionManager.attackEntity(player, enemy);
+        if (val(3) == 0) {
+            boolean safe = health >= val(2);
+            if (safe && (breakCrystal(mc, target) || placeCrystal(mc, target) || placeObsidian(mc, target))) return;
+        } else {
+            selectSword(mc);
+        }
+        if (player.distanceTo(target) <= 3 && player.getAttackCooldownProgress(0) >= 1) {
+            look(mc, target.getEyePos());
+            mc.interactionManager.attackEntity(player, target);
             player.swingHand(Hand.MAIN_HAND);
         }
     }
 
-    private PlayerEntity enemy(MinecraftClient mc) {
+    private boolean valid(MinecraftClient mc, PlayerEntity other) {
+        if (other == mc.player || !other.isAlive() || other.isRemoved() || other.isCreative() || other.isSpectator()) return false;
         var friends = Arrays.asList(text.toLowerCase().split("[, ]+"));
-        PlayerEntity best = null;
-        for (PlayerEntity other : mc.world.getPlayers()) {
-            if (other == mc.player || !other.isAlive() || other.isCreative() || other.isSpectator()) continue;
-            if (friends.contains(other.getGameProfile().getName().toLowerCase())) continue;
-            if (mc.player.distanceTo(other) > val(0)) continue;
-            if (best == null || mc.player.distanceTo(other) < mc.player.distanceTo(best)) best = other;
+        return !friends.contains(other.getGameProfile().getName().toLowerCase()) && mc.player.distanceTo(other) <= val(0);
+    }
+
+    // menor = mais prioritario
+    private double priority(MinecraftClient mc, PlayerEntity other) {
+        double distance = mc.player.distanceTo(other);
+        if (val(4) == 1) return (other.getHealth() + other.getAbsorptionAmount()) * 2 + distance * 0.1;
+        if (val(4) == 2) {
+            var held = other.getMainHandStack();
+            boolean armed = held.getItem() instanceof SwordItem || held.isOf(Items.END_CRYSTAL)
+                || held.isOf(Items.RESPAWN_ANCHOR) || held.isOf(Items.MACE);
+            boolean looking = other.getRotationVec(1).dotProduct(
+                mc.player.getEyePos().subtract(other.getEyePos()).normalize()) > 0.8;
+            return distance - (armed ? 8 : 0) - (looking ? 6 : 0);
         }
+        return distance;
+    }
+
+    // mantem o alvo atual, a menos que outro seja claramente melhor
+    private PlayerEntity enemy(MinecraftClient mc) {
+        PlayerEntity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (PlayerEntity other : mc.world.getPlayers()) {
+            if (!valid(mc, other)) continue;
+            double score = priority(mc, other);
+            if (score < bestScore) {
+                best = other;
+                bestScore = score;
+            }
+        }
+        if (target != null && target.getWorld() == mc.world && valid(mc, target)
+                && priority(mc, target) <= bestScore + 4) return target;
         return best;
     }
 
-    private void chase(MinecraftClient mc, PlayerEntity enemy) {
+    private void move(MinecraftClient mc, PlayerEntity enemy, boolean retreat) {
         var player = mc.player;
-        look(mc, enemy.getEyePos());
         double dx = enemy.getX() - player.getX(), dz = enemy.getZ() - player.getZ();
-        double flat = Math.hypot(dx, dz);
-        boolean go = flat > 3 && safeGround(mc, BlockPos.ofFloored(
-            player.getX() + dx / flat, player.getY() + 0.5, player.getZ() + dz / flat));
+        double flat = Math.max(0.01, Math.hypot(dx, dz));
+        dx /= flat;
+        dz /= flat;
+        if (retreat) {
+            dx = -dx;
+            dz = -dz;
+            look(mc, player.getEyePos().add(dx, 0, dz));
+        } else {
+            look(mc, enemy.getEyePos());
+        }
+        boolean wantsMove = retreat || flat > 2.8;
+        state = retreat ? "recuando" : wantsMove ? "aproximando" : "em combate";
+        boolean go = wantsMove && safeGround(mc, BlockPos.ofFloored(
+            player.getX() + dx, player.getY() + 0.5, player.getZ() + dz));
         if (!go) {
+            if (wantsMove) state = "caminho perigoso";
             release(mc);
             return;
         }
+        // preso: parado por 1s tentando andar, desvia de lado por meio segundo
+        if (player.getPos().squaredDistanceTo(last) < 0.01) stuck++;
+        else stuck = 0;
+        last = player.getPos();
+        if (stuck > 20) {
+            stuck = 0;
+            strafe = 10;
+            strafeLeft = !strafeLeft;
+        }
+        boolean side = false;
+        if (strafe > 0) {
+            strafe--;
+            // direita do jogador em relacao a direcao do movimento
+            double sx = strafeLeft ? dz : -dz, sz = strafeLeft ? -dx : dx;
+            side = safeGround(mc, BlockPos.ofFloored(player.getX() + sx, player.getY() + 0.5, player.getZ() + sz));
+            state = "desviando";
+        }
         mc.options.forwardKey.setPressed(true);
+        mc.options.leftKey.setPressed(side && strafeLeft);
+        mc.options.rightKey.setPressed(side && !strafeLeft);
         mc.options.jumpKey.setPressed(player.horizontalCollision);
         player.setSprinting(true);
         moving = true;
@@ -101,6 +176,15 @@ public class AutoPlay extends Module {
             if (!state.getCollisionShape(mc.world, check).isEmpty()) return true;
         }
         return false;
+    }
+
+    private void selectSword(MinecraftClient mc) {
+        for (int i = 0; i < 9; i++) {
+            if (mc.player.getInventory().getStack(i).getItem() instanceof SwordItem) {
+                mc.player.getInventory().selectedSlot = i;
+                return;
+            }
+        }
     }
 
     // dano bruto aproximado da explosao de um cristal (sem contar armadura)
@@ -201,10 +285,13 @@ public class AutoPlay extends Module {
         if (!moving) return;
         moving = false;
         mc.options.forwardKey.setPressed(false);
+        mc.options.leftKey.setPressed(false);
+        mc.options.rightKey.setPressed(false);
         mc.options.jumpKey.setPressed(false);
     }
 
     @Override public void onDisable(MinecraftClient mc) {
         release(mc);
+        target = null;
     }
 }
