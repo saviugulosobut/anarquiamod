@@ -4,6 +4,7 @@ import dev.anarchia.pvp.AutonomousPvPEngine;
 import dev.anarchia.pvp.CombatState;
 import dev.anarchia.pvp.TargetManager;
 import dev.anarchia.pvp.TargetSelector;
+import dev.anarchia.pvp.movement.CombatMovement;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.decoration.EndCrystalEntity;
@@ -11,7 +12,6 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.item.SwordItem;
-import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -25,12 +25,10 @@ import net.minecraft.world.explosion.Explosion;
 public class AutoPlay extends Module {
     private static final double REACH = 4.5;
     private final AutonomousPvPEngine engine = new AutonomousPvPEngine();
-    private int wait, stuck, strafe, statusWait;
-    private boolean moving, strafeLeft;
+    private final CombatMovement movement = new CombatMovement();
+    private int wait, statusWait;
     // estado dos outros modulos antes do AutoPlay, para devolver ao desligar
     private boolean forced, totemBefore, eatBefore;
-    private Vec3d last = Vec3d.ZERO;
-    private String note = "";
 
     AutoPlay() {
         super("AutoPlay", Category.COMBAT);
@@ -95,12 +93,12 @@ public class AutoPlay extends Module {
             return;
         }
         if (mc.currentScreen != null) {
-            release(mc);
+            movement.release(mc);
             return;
         }
         boolean automatic = val(6) == 1;
         if (engine.targets().marked() == null && !automatic) {
-            release(mc);
+            movement.release(mc);
             if (++statusWait >= 40) {
                 statusWait = 0;
                 say(mc, "AutoPlay: olhe para um jogador e aperte a tecla de marcar");
@@ -119,7 +117,7 @@ public class AutoPlay extends Module {
         }
         PlayerEntity target = frame.target();
         if (target == null) {
-            release(mc);
+            movement.release(mc);
             if (++statusWait >= 40) {
                 statusWait = 0;
                 say(mc, "AutoPlay: " + (frame.status() == TargetManager.Status.OFFLINE ? "inimigo saiu do servidor"
@@ -130,9 +128,10 @@ public class AutoPlay extends Module {
         // so interrompe a caminhada ate a base quando ha alvo
         Modules.FINDER.stopWalking(mc);
         boolean retreat = frame.state() == CombatState.RETREATING;
-        move(mc, target, frame.chase(), retreat);
+        movement.tick(mc, target, frame.chase(), retreat);
         if (++statusWait >= 10) {
             statusWait = 0;
+            String note = movement.note();
             say(mc, String.format("Alvo %s | vida %.0f | %.1fm | %s%s",
                 target.getGameProfile().getName(), target.getHealth() + target.getAbsorptionAmount(),
                 player.distanceTo(target), frame.state().label, note.isEmpty() ? "" : " (" + note + ")"));
@@ -167,68 +166,6 @@ public class AutoPlay extends Module {
             if (m.name.equals("AutoWalk")) m.setEnabled(false);
             if (m.name.equals("AutoEat")) m.setEnabled(true);
         }
-    }
-
-    private void move(MinecraftClient mc, PlayerEntity enemy, Vec3d chase, boolean retreat) {
-        var player = mc.player;
-        // foge da posicao real, persegue a posicao prevista
-        Vec3d goal = retreat ? enemy.getPos() : chase;
-        double dx = goal.x - player.getX(), dz = goal.z - player.getZ();
-        double length = Math.max(0.01, Math.hypot(dx, dz));
-        dx /= length;
-        dz /= length;
-        if (retreat) {
-            dx = -dx;
-            dz = -dz;
-            look(mc, player.getEyePos().add(dx, 0, dz));
-        } else {
-            double flat = Math.hypot(enemy.getX() - player.getX(), enemy.getZ() - player.getZ());
-            // longe: olha para onde anda; perto: olha para o inimigo
-            look(mc, flat > 6 ? new Vec3d(goal.x, enemy.getEyeY(), goal.z) : enemy.getEyePos());
-        }
-        boolean wantsMove = retreat || Math.hypot(enemy.getX() - player.getX(), enemy.getZ() - player.getZ()) > 2.8;
-        note = "";
-        boolean go = wantsMove && safeGround(mc, BlockPos.ofFloored(
-            player.getX() + dx, player.getY() + 0.5, player.getZ() + dz));
-        if (!go) {
-            if (wantsMove) note = "caminho perigoso";
-            release(mc);
-            return;
-        }
-        // preso: parado por 1s tentando andar, desvia de lado por meio segundo
-        if (player.getPos().squaredDistanceTo(last) < 0.01) stuck++;
-        else stuck = 0;
-        last = player.getPos();
-        if (stuck > 20) {
-            stuck = 0;
-            strafe = 10;
-            strafeLeft = !strafeLeft;
-        }
-        boolean side = false;
-        if (strafe > 0) {
-            strafe--;
-            // direita do jogador em relacao a direcao do movimento
-            double sx = strafeLeft ? dz : -dz, sz = strafeLeft ? -dx : dx;
-            side = safeGround(mc, BlockPos.ofFloored(player.getX() + sx, player.getY() + 0.5, player.getZ() + sz));
-            note = "desviando";
-        }
-        mc.options.forwardKey.setPressed(true);
-        mc.options.leftKey.setPressed(side && strafeLeft);
-        mc.options.rightKey.setPressed(side && !strafeLeft);
-        mc.options.jumpKey.setPressed(player.horizontalCollision);
-        player.setSprinting(true);
-        moving = true;
-    }
-
-    // nao anda para lava, fogo ou queda maior que 3 blocos
-    private boolean safeGround(MinecraftClient mc, BlockPos pos) {
-        for (int down = 0; down <= 4; down++) {
-            BlockPos check = pos.down(down);
-            var state = mc.world.getBlockState(check);
-            if (state.getFluidState().isIn(FluidTags.LAVA) || state.isOf(Blocks.FIRE)) return false;
-            if (!state.getCollisionShape(mc.world, check).isEmpty()) return true;
-        }
-        return false;
     }
 
     private void selectSword(MinecraftClient mc) {
@@ -334,17 +271,8 @@ public class AutoPlay extends Module {
         mc.player.setPitch((float) -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z))));
     }
 
-    private void release(MinecraftClient mc) {
-        if (!moving) return;
-        moving = false;
-        mc.options.forwardKey.setPressed(false);
-        mc.options.leftKey.setPressed(false);
-        mc.options.rightKey.setPressed(false);
-        mc.options.jumpKey.setPressed(false);
-    }
-
     @Override public void onDisable(MinecraftClient mc) {
-        release(mc);
+        movement.release(mc);
         engine.reset();
         Modules.TOTEM.always = false;
         if (!forced) return;
