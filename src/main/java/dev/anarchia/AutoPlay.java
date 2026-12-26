@@ -46,9 +46,8 @@ public class AutoPlay extends Module {
         }
         // totem sempre na mao; outros modulos de andar atrapalham
         Modules.TOTEM.setEnabled(true);
-        Modules.TOTEM.set(Modules.TOTEM.settings.get(0), 36);
+        Modules.TOTEM.always = true;
         Modules.MINER.setEnabled(false);
-        Modules.FINDER.stopWalking(mc);
         for (Module m : Modules.ALL) {
             if (m.name.equals("AutoWalk")) m.setEnabled(false);
         }
@@ -58,6 +57,8 @@ public class AutoPlay extends Module {
             release(mc);
             return;
         }
+        // so interrompe a caminhada ate a base quando ha alvo
+        Modules.FINDER.stopWalking(mc);
         float health = player.getHealth() + player.getAbsorptionAmount();
         boolean retreat = health < val(5);
         move(mc, target, retreat);
@@ -67,7 +68,8 @@ public class AutoPlay extends Module {
                 target.getGameProfile().getName(), target.getHealth() + target.getAbsorptionAmount(),
                 player.distanceTo(target), state)), true);
         }
-        if (++wait < val(1) || player.isUsingItem() || retreat) return;
+        // comendo (AutoEat): trocar de slot cancelaria a maca
+        if (++wait < val(1) || player.isUsingItem() || Extras.eating || retreat) return;
         wait = 0;
         if (val(3) == 0) {
             boolean safe = health >= val(2);
@@ -293,5 +295,6 @@ public class AutoPlay extends Module {
     @Override public void onDisable(MinecraftClient mc) {
         release(mc);
         target = null;
+        Modules.TOTEM.always = false;
     }
 }

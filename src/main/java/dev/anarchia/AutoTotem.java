@@ -6,6 +6,7 @@ import net.minecraft.screen.slot.SlotActionType;
 
 public class AutoTotem extends Module {
     private int wait;
+    boolean always; // AutoPlay ligado: totem sempre, sem mudar a config salva
 
     AutoTotem() {
         super("AutoTotem", Category.COMBAT);
@@ -27,7 +28,7 @@ public class AutoTotem extends Module {
 
     private void refill(MinecraftClient mc) {
         var p = mc.player;
-        if (p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING) || p.getHealth() + p.getAbsorptionAmount() > val(0)) return;
+        if (p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING) || !always && p.getHealth() + p.getAbsorptionAmount() > val(0)) return;
         if (p.currentScreenHandler != p.playerScreenHandler || !p.currentScreenHandler.getCursorStack().isEmpty()) return;
         for (int i = 0; i < 36; i++) {
             if (!p.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
