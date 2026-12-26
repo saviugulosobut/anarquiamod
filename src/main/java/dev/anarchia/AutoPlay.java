@@ -2,6 +2,7 @@ package dev.anarchia;
 
 import dev.anarchia.pvp.AutonomousPvPEngine;
 import dev.anarchia.pvp.CombatState;
+import dev.anarchia.pvp.HotbarManager;
 import dev.anarchia.pvp.PvpSettings;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
@@ -20,6 +21,7 @@ import java.util.List;
 /** Liga o AutonomousPvPEngine ao menu, a tecla de marcar e aos outros modulos. */
 public class AutoPlay extends Module {
     final AutonomousPvPEngine engine = new AutonomousPvPEngine();
+    private final HotbarManager hotbar = new HotbarManager();
     private final List<Module> turnedOn = new ArrayList<>();
     private boolean started;
     private int hintWait;
@@ -40,6 +42,7 @@ public class AutoPlay extends Module {
         option("DanoProprio", 8, 2, 20, 2);
         choice("Painel", 0, "Sim", "Nao");
         choice("VerCaminho", 1, "Sim", "Nao");
+        choice("Repor", 0, "Sim", "Nao");
         textName = "Amigos";
         HudRenderCallback.EVENT.register((ctx, tickCounter) -> draw(ctx));
         WorldRenderEvents.AFTER_ENTITIES.register(this::drawPath);
@@ -108,6 +111,7 @@ public class AutoPlay extends Module {
             return;
         }
         if (!started) start();
+        if (val(13) == 0 && !Extras.eating && engine.targetId() != null) hotbar.tick(mc, val(3));
         engine.tick(mc, settings(), Extras.eating);
         // so interrompe a caminhada ate a base quando ha alvo
         if (engine.targetId() != null) Modules.FINDER.stopWalking(mc);
