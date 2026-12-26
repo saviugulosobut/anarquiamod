@@ -4,26 +4,17 @@ import dev.anarchia.pvp.AutonomousPvPEngine;
 import dev.anarchia.pvp.CombatState;
 import dev.anarchia.pvp.TargetManager;
 import dev.anarchia.pvp.TargetSelector;
+import dev.anarchia.pvp.combat.CrystalCombat;
 import dev.anarchia.pvp.movement.CombatMovement;
-import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
 import net.minecraft.item.SwordItem;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.explosion.Explosion;
 
 /** PvP automatico (cristal ou espada) contra o jogador marcado, ou o mais proximo no modo Automatico. */
 public class AutoPlay extends Module {
-    private static final double REACH = 4.5;
     private final AutonomousPvPEngine engine = new AutonomousPvPEngine();
     private final CombatMovement movement = new CombatMovement();
     private int wait, statusWait;
@@ -39,6 +30,8 @@ public class AutoPlay extends Module {
         choice("Prioridade", 0, "Distancia", "Vida", "Ameaca");
         option("Recuar", 10, 0, 20, 2);
         choice("Alvo", 0, "Marcado", "Automatico");
+        option("DanoMin", 6, 2, 20, 2);
+        option("MaxProprio", 8, 2, 20, 2);
         textName = "Amigos";
     }
 
@@ -143,7 +136,7 @@ public class AutoPlay extends Module {
             selectSword(mc);
         } else if (frame.state() == CombatState.CRYSTAL_COMBAT
                 && player.getHealth() + player.getAbsorptionAmount() >= val(2)) {
-            if (breakCrystal(mc, target) || placeCrystal(mc, target) || placeObsidian(mc, target)) return;
+            if (new CrystalCombat(mc, target, val(7), val(8)).act()) return;
         }
         if (player.distanceTo(target) <= 3 && player.getAttackCooldownProgress(0) >= 1) {
             look(mc, target.getEyePos());
@@ -175,94 +168,6 @@ public class AutoPlay extends Module {
                 return;
             }
         }
-    }
-
-    // dano bruto aproximado da explosao de um cristal (sem contar armadura)
-    private static float damage(Vec3d source, PlayerEntity victim) {
-        double distance = Math.sqrt(victim.squaredDistanceTo(source)) / 12;
-        if (distance > 1) return 0;
-        double impact = (1 - distance) * Explosion.getExposure(source, victim);
-        return (float) ((impact * impact + impact) / 2 * 84 + 1);
-    }
-
-    // vale a pena: machuca o inimigo e mais a ele que a voce
-    private static float score(MinecraftClient mc, Vec3d source, PlayerEntity enemy) {
-        float dealt = damage(source, enemy);
-        return dealt >= 15 && dealt >= damage(source, mc.player) ? dealt : 0;
-    }
-
-    private boolean breakCrystal(MinecraftClient mc, PlayerEntity enemy) {
-        Box box = mc.player.getBoundingBox().expand(REACH);
-        for (EndCrystalEntity crystal : mc.world.getEntitiesByClass(EndCrystalEntity.class, box, e -> e.isAlive())) {
-            if (mc.player.getEyePos().distanceTo(crystal.getPos()) > REACH || score(mc, crystal.getPos(), enemy) == 0) continue;
-            look(mc, crystal.getPos().add(0, 0.5, 0));
-            mc.interactionManager.attackEntity(mc.player, crystal);
-            mc.player.swingHand(Hand.MAIN_HAND);
-            return true;
-        }
-        return false;
-    }
-
-    private boolean placeCrystal(MinecraftClient mc, PlayerEntity enemy) {
-        int slot = slot(mc, Items.END_CRYSTAL);
-        if (slot < 0) return false;
-        BlockPos best = null;
-        float bestScore = 0;
-        BlockPos center = mc.player.getBlockPos();
-        for (BlockPos pos : BlockPos.iterate(center.add(-4, -3, -4), center.add(4, 2, 4))) {
-            var state = mc.world.getBlockState(pos);
-            if (!state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.BEDROCK)) continue;
-            if (!mc.world.isAir(pos.up()) || !inReach(mc, pos)) continue;
-            BlockPos up = pos.up();
-            if (!mc.world.getOtherEntities(null, new Box(up.getX(), up.getY(), up.getZ(),
-                    up.getX() + 1, up.getY() + 2, up.getZ() + 1)).isEmpty()) continue;
-            float score = score(mc, Vec3d.ofBottomCenter(up), enemy);
-            if (score > bestScore) {
-                bestScore = score;
-                best = pos.toImmutable();
-            }
-        }
-        if (best == null) return false;
-        use(mc, slot, best, Direction.UP);
-        return true;
-    }
-
-    // cria uma base de obsidiana ao lado dos pes do inimigo, encostada em um bloco solido
-    private boolean placeObsidian(MinecraftClient mc, PlayerEntity enemy) {
-        int slot = slot(mc, Items.OBSIDIAN);
-        if (slot < 0 || slot(mc, Items.END_CRYSTAL) < 0) return false;
-        for (Direction side : Direction.Type.HORIZONTAL) {
-            BlockPos pos = enemy.getBlockPos().offset(side).down();
-            if (!mc.world.getBlockState(pos).isReplaceable() || !mc.world.isAir(pos.up()) || !inReach(mc, pos)) continue;
-            if (!mc.world.getOtherEntities(null, new Box(pos)).isEmpty()) continue;
-            if (score(mc, Vec3d.ofBottomCenter(pos.up()), enemy) == 0) continue;
-            for (Direction face : Direction.values()) {
-                BlockPos support = pos.offset(face);
-                if (mc.world.getBlockState(support).isReplaceable()) continue;
-                use(mc, slot, support, face.getOpposite());
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean inReach(MinecraftClient mc, BlockPos pos) {
-        return mc.player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) <= REACH;
-    }
-
-    private void use(MinecraftClient mc, int slot, BlockPos block, Direction face) {
-        mc.player.getInventory().selectedSlot = slot;
-        Vec3d point = Vec3d.ofCenter(block).add(Vec3d.of(face.getVector()).multiply(0.5));
-        look(mc, point);
-        mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, new BlockHitResult(point, face, block, false));
-        mc.player.swingHand(Hand.MAIN_HAND);
-    }
-
-    private int slot(MinecraftClient mc, Item item) {
-        for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).isOf(item)) return i;
-        }
-        return -1;
     }
 
     private void look(MinecraftClient mc, Vec3d point) {
