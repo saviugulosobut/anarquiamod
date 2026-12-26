@@ -37,10 +37,17 @@ public class Anarchia implements ClientModInitializer {
         Config.load();
         menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
             "Abrir menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "Anarchia Client"));
+        KeyBinding markKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+            "AutoPlay: marcar inimigo", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Anarchia Client"));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (menuKey.wasPressed()) mc.setScreen(new MenuScreen());
             if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+            while (markKey.wasPressed()) {
+                for (Module m : Modules.ALL) {
+                    if (m instanceof AutoPlay auto) auto.mark(mc);
+                }
+            }
             for (Module m : Modules.ALL) {
                 boolean down = m.key >= 0 && InputUtil.isKeyPressed(mc.getWindow().getHandle(), m.key);
                 if (down && !m.held && mc.currentScreen == null) m.toggle();
