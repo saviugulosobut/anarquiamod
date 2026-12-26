@@ -25,3 +25,10 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
 }
+
+// testes da logica pura, rodam junto com o build
+tasks.register('logicTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.anarchia.pvp.LogicTest'
+}
+check.dependsOn 'logicTest'
